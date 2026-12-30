@@ -144,7 +144,7 @@ body {
 }
 
 .board td {
-  padding: 0.4vh 0;
+  padding: 0.2vh 0;
   font-size: min(2.6vw, 3.6vh);
   font-weight: 700;
   color: #eefaff;

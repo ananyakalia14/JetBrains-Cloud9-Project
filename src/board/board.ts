@@ -3,12 +3,17 @@ import { LEADERBOARD_KEY, Leaderboard, modeLabel, type LeaderboardEntry } from '
 import {
   BOARD_SIZE,
   createSnapshot,
+  LIVE_KEY,
+  LiveFeed,
   openChannel,
+  paceHeadline,
+  readLive,
   readStatus,
   STATUS_KEY,
   StatusPill,
   type BoardSnapshot,
   type BoothStatus,
+  type StatusStamp,
 } from './sync'
 
 const STATUS_LABELS: Record<BoothStatus, string> = {
@@ -24,6 +29,13 @@ document.querySelector<HTMLDivElement>('#app')!.innerHTML = `
       <h1>LEAN <span>&amp;</span> CLEAR — LIVE BOOTH BOARD</h1>
       <p id="status-pill" class="pill" role="status"></p>
     </header>
+    <section id="live" class="live" aria-label="Current round" hidden>
+      <div><span>Now playing</span><strong id="live-score"></strong></div>
+      <div><span>Streak</span><strong id="live-streak"></strong></div>
+      <div><span>Seconds left</span><strong id="live-time"></strong></div>
+      <div id="live-pace-cell"><span id="live-pace-label"></span><strong id="live-pace"></strong></div>
+      <div id="live-target-cell"><span>Score to beat</span><strong id="live-target"></strong></div>
+    </section>
     <p id="pro-banner" class="pro" hidden>★ PRO BENCHMARK <strong id="pro-name"></strong> <strong id="pro-score"></strong> — CAN YOU BEAT IT?</p>
     <table>
       <thead>
@@ -40,6 +52,7 @@ const element = (id: string): HTMLElement => document.querySelector<HTMLElement>
 
 const leaderboard = new Leaderboard()
 const pill = new StatusPill()
+const feed = new LiveFeed()
 let snapshot: BoardSnapshot
 let rendered = ''
 let channel: BroadcastChannel | null = null
@@ -109,19 +122,52 @@ function updatePill(): void {
   label.textContent = STATUS_LABELS[status]
 }
 
+function updateLive(): void {
+  const live = feed.current(Date.now())
+  element('live').hidden = !live
+  document.querySelector('.board')!.classList.toggle('is-live', !!live)
+  if (!live) return
+
+  element('live-score').textContent = String(live.score)
+  element('live-streak').textContent = `×${live.streak}`
+  element('live-time').textContent = String(Math.ceil(live.remainingMs / 1000))
+  element('live-pace-cell').hidden = !live.pace
+  if (live.pace) {
+    const pace = paceHeadline(live.pace)
+    element('live-pace-label').textContent = pace.label
+    element('live-pace').textContent = pace.value
+    element('live-pace-cell').classList.toggle('is-behind', live.pace.delta < 0)
+  }
+  element('live-target-cell').hidden = live.target === null
+  element('live-target').textContent = String(live.target ?? '')
+}
+
+function receiveStatus(stamp: StatusStamp): void {
+  pill.receive(stamp)
+  if (stamp.status !== 'IN_PROGRESS') feed.end(stamp.at)
+}
+
+function reloadLive(): void {
+  const live = readLive()
+  if (live) feed.receive(live)
+  updateLive()
+}
+
 function reloadSnapshot(): void {
   show(createSnapshot(leaderboard))
 }
 
 function reloadStatus(): void {
   const stamp = readStatus()
-  if (stamp) pill.receive(stamp)
+  if (stamp) receiveStatus(stamp)
   updatePill()
+  updateLive()
 }
 
 function onStorage(event: StorageEvent): void {
   if ((event.key === LEADERBOARD_KEY || event.key === null) && leaderboard.isPersistent) reloadSnapshot()
   if (event.key === STATUS_KEY || event.key === null) reloadStatus()
+  if (event.key === LIVE_KEY || event.key === null) reloadLive()
 }
 
 function dispose(): void {
@@ -138,18 +184,23 @@ function initialize(): void {
   if (active) return
   active = true
   channel = openChannel((message) => {
-    if (message.type !== 'state') return
-    pill.receive(message.stamp)
-    show(message.snapshot)
-    updatePill()
+    if (message.type === 'live') feed.receive(message.live)
+    else if (message.type === 'state') {
+      receiveStatus(message.stamp)
+      show(message.snapshot)
+      updatePill()
+    } else return
+    updateLive()
   })
   window.addEventListener('storage', onStorage)
   reloadSnapshot()
   reloadStatus()
+  reloadLive()
   // A new day starts an empty board.
   refreshTimer = window.setInterval(() => {
     if (snapshot.date !== leaderboard.today) reloadSnapshot()
     updatePill()
+    updateLive()
   }, 500)
   channel?.postMessage({ type: 'hello' })
 }
