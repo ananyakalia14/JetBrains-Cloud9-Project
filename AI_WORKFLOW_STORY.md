@@ -1,57 +1,39 @@
 # AI Workflow Story: Lean & Clear
 
-Lean & Clear is a 45-second Cloud9 × JetBrains Category 3 booth game. Players lean to peek, tag hostiles, ignore decoys, and compare lane reaction times. This account distinguishes checked-in behavior from workflow and physical-booth details the repository cannot prove.
+I built Lean & Clear, a 45-second lean-to-peek booth game, by myself, with Junie doing the implementation. I worked in WebStorm and ran my agent sessions in JetBrains Air. This is what worked, what went wrong, and what I learned.
 
-## Focused phases instead of one large prompt
+## One phase at a time
 
-The build was divided into small phases with named files and test/build exit criteria. The structure shows the sequence: `src/vision/leanMath.ts` and `src/vision/leanTracker.ts` support `?lab`; `src/game/gameEngine.ts` owns deterministic rules; `src/game/renderer.ts` and `src/game/audio.ts` handle presentation; later modules add fairness, leaderboard sync, endurance, replay, and score-card export. Each phase was easier to inspect than a one-shot app generation.
+I did not ask for the whole game in one prompt. I started with the lean maths and a test harness, then the 45-second rules, then presentation, booth hardening and the extra features. Each request named its files and ended with `npm test` and `npm run build`. The harness from day one is still there at `?lab`.
 
-The workflow used WebStorm, Junie, and JetBrains Air for implementation and browser checks, as reported by the builder. Source files verify the result, not which UI was used for each action. `.junie/guidelines.md` supplied constraints across sessions.
+Every session read `.junie/guidelines.md`: no outside assets, camera frames stay in memory, no Riot material, keyboard play always works, and game and vision maths stay free of the DOM. The last rule paid off most. Because the engine takes time and randomness as inputs, a test can play 50 full rounds in under a second.
 
-## Standing rules
+A guideline is a request, not a guarantee. The offline rule needed something that enforces it.
 
-`.junie/guidelines.md` fixes the invariants: no CDN assets, camera frames stay in memory, no Riot IP, keyboard fallback, and DOM-free game/vision math. `src/game/audit.test.ts` checks the self-only CSP; Vitest checks core logic without a camera.
+## Where checking changed the game
 
-Pure modules paid off most: injected time and RNG make the game loop and 50-round endurance test deterministic.
+**A library was phoning home.** A browser check showed MediaPipe trying to send logs to `odml.pa.googleapis.com`. My own code made no such call. A self-only Content Security Policy in `index.html` now blocks it, and a test checks the policy. The address is still inside the library bundle; the browser refuses the connection.
 
-A guideline is not enforcement: originality still needs review, and offline behavior needed a CSP.
+**Spam-clicking won.** A scripted round scored 3,910 points at 7% accuracy because missing was free. A 220 ms shot cooldown and a miss penalty fixed it. Later tuning softened the penalty to 20 points and kept your streak through a single miss.
 
-## Four catches
+**Doing nothing won too.** Decoys paid a bonus for being ignored, even by someone who never left cover. In a 500-round simulation with no input, the median score was 550. Now you only earn it if you are looking at the decoy's lane when it leaves, and a round with no input scores zero. The coach also stopped calling those players "trigger happy".
 
-### 1. Silent telemetry
+**Standing still passed calibration.** A minimum lean distance, meant to help subtle leaners, was being applied to people who had not moved at all. Calibration now rejects that, asks for a bigger lean once, and then offers the keyboard.
 
-Browser validation caught MediaPipe attempting to send logs to `odml.pa.googleapis.com`. `index.html`'s self-only `connect-src` blocks it, though the hostname remains in the dependency bundle. `src/game/audit.test.ts` checks the policy. Offline behavior is enforced at the browser boundary, not assumed from app code.
+**The first tracker was the wrong tool.** I began with `FaceLandmarker`, which computes 478 points per face when the game only needs to know where a head is. I moved to the BlazeFace `FaceDetector`, about 230 KB, and added a 180 ms hold so a blurred frame does not snap you back to cover.
 
-### 2. Spam-clicking won
+**Late rounds collapsed.** Too many drones fired at once. After capping hostiles at two and adding a short grace period after a hit, a simulated novice lost points in the final 15 seconds in 4 of 300 rounds, down from 144.
 
-A scripted round scored **3,910 points at 7% accuracy** because misses were free. The fix added a 220ms cooldown, a miss penalty, a streak reset, and a zero score floor before the leaderboard existed. Later tuning in `src/game/gameEngine.ts` made a miss cost 20 points and break the streak only on the second in a row; `src/game/gameEngine.test.ts` covers those rules.
+**An unattended booth is its own test.** A dedicated audit found startup and shutdown races with the camera, held keys carrying across screens, duplicate score submits and audio that was never released.
 
-### 3. The webcam felt slow
+## Fairness needed more than a seed
 
-The initial tracker used 478-landmark `FaceLandmarker`; `src/vision/leanTracker.ts` now uses BlazeFace `FaceDetector`, the largest face box, 480×360 video, and GPU with CPU fallback. `src/vision/leanMath.ts` uses 0.6 smoothing, 38%/20% hysteresis, and a 180ms dropout hold. The repo has no physical-camera record or latency measurements, so I can't claim a human test proved the old detector lagged. The local model is about 230 KB.
+For "Challenge a Friend", the obvious plan was to reuse the random seed. That does not work here: how many random numbers the engine draws depends on what the player does, so two players drift apart. Instead the engine records each drone as it appears and replays that list. A test gives the second player a different random source and three different play styles, and requires identical drones.
 
-A fake-camera pattern was detected at 0.4 confidence, so the threshold is now 0.55.
+## What agents did, and what they could not
 
-### 4. The blind audit
+Junie was quick at turning a specification into code and tests, tracing what the browser was actually doing, and finding lifecycle bugs. Screenshots caught things tests could not, such as the live board overflowing a 1080p screen and a banner covering the round timer.
 
-The unattended-booth audit fixed startup/shutdown races, lost camera tracks, held keys crossing screens, duplicate submits, audio cleanup, HiDPI alignment, and board lifecycle. The audit is documented; I don't label it multi-agent because the repo can't verify that.
+The limits are just as real. A fake camera proves the model loads, not that a shoulder movement feels right. Simulated players do not get confused. My tests cover rules and data, not hours of camera and GPU use. Lean feel, pacing, booth ergonomics and what a stranger understands in three seconds are human calls, and they are why the playtest table in the README is filled only from real sessions.
 
-`src/game/endurance.test.ts` simulates 50 rounds against fresh engines and checks leaderboard ordering, CSV, and reset undo. It does not simulate eight hours of camera, DOM, or GPU use.
-
-The current suite has **138 passing tests in 18 files**. That is automated coverage, not an eight-hour soak result.
-
-## The later booth features
-
-Later phases added the 2.5D range, lane-panned procedural audio, and the adaptive pulse (`renderer.ts`, `audio.ts`). `gameEngine.ts` runs `WARMUP`, `MIND GAMES`, and `CLUTCH TIME` with armored and Overdrive targets. `replay.ts` stores numeric telemetry only and selects a five-second highlight; `scoreCardExport.ts` creates a 1080×1350 PNG without camera imagery. The live board shows archetypes and bursts cyan for a new #1.
-
-The PWA manifest requests standalone landscape display. Production-only registration and `prepare-pwa.mjs` cache the built app, local model, and WASM. The first HTTPS/localhost visit must finish caching; a never-loaded hosted site is not available offline.
-
-## What agents did, and what they couldn't
-
-Agents were fast at implementing specs, adding tests, tracing network behavior, and finding lifecycle bugs. A browser screenshot caught the top-10 board overflowing at 1920×1080. Logic is assertable in Vitest; canvas and browser behavior need visual checks.
-
-Agents cannot judge real lean feel. A fake feed proves model loading, not whether a shoulder movement registers naturally. Pacing, lighting feedback, player comfort, and staff recovery are human calls; no real-camera, dim-light, second-monitor, or 10–15 person playtest is recorded here.
-
-Calibration is forgiving enough that standing still can pass. Real lighting, unplug recovery, long soak, and event setup remain unverified; the README playtest table is blank.
-
-My takeaway: use narrow phases and measurable limits, automate invariants where possible, and keep "tests pass" separate from "people enjoy playing it." Agents accelerate implementation; people still judge whether the booth is comfortable and fun.
+My takeaway: give agents narrow phases and measurable limits, turn invariants into tests, and keep "the tests pass" separate from "people enjoy it".

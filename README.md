@@ -1,28 +1,44 @@
-[Live Demo URL] · [3-Minute YouTube Demo]
+**Live demo:** [Live Demo URL] · **Video (under 3 minutes):** [3-Minute YouTube Demo]
 
 # Lean & Clear
 
-Lean & Clear is a privacy-first event mini-game built for the Cloud9 × JetBrains Hackathon, Category 3: Event Mini Game. Players peek from cover by physically leaning, tag threats, and compare their left- and right-side reaction times in a fast, booth-friendly round. Its booth-ready build keeps vision assets local and pairs an offline experience with accessible keyboard controls.
+A 45-second booth game for the Cloud9 × JetBrains Hackathon (Category 3: Event Mini Game). You lean your real body to peek out from cover, click the red drones, leave the cyan decoys alone, and find out which side you react faster on.
 
-## Built for the Booth
+![A round in progress: two hostile drones in the left lane, one locking its laser on the cover](docs/screenshots/gameplay.jpg)
 
-- **Webcam lean controls:** physically lean left or right to peek, with `A`/`D` keyboard controls as an immediate fallback.
-- **2.5D tactical range:** layered parallax scenery, physical lean tilt, a diegetic cover gauge, charged hostiles, and holographic decoys, drawn with Canvas 2D.
-- **Physical cover:** both lanes are dimmed from behind cover, with arrows pointing at active drones; leaning slides the cover aside to reveal one lane and hide the other.
-- **Three-phase 45-second loop:** `WARMUP`, `MIND GAMES`, and `CLUTCH TIME` introduce armored drones, jiggle-return bonuses, and Overdrive bursts; Results include left/right reaction metrics and a stat-backed coach archetype.
-- **Fair late-round pacing:** at most two hostiles are active at once, cover always blocks fire, and a hit is followed by 650ms of grace.
-- **Spatial procedural audio:** offline Web Audio effects pan toward each lane, with a toggleable adaptive pulse.
-- **Offline-first privacy:** camera frames stay in browser memory; local WASM/model files and a strict Content Security Policy block external network access.
-- **Installable offline PWA:** a standalone landscape manifest and production service worker cache the built app, including WASM and the BlazeFace model, for later launches without Wi-Fi.
-- **Telemetry-only highlight:** Results loop the strongest five-second gameplay window without saving any camera image or video, and can export a shareable esports score-card PNG.
-- **Live second-monitor board:** open `?board` for the daily leaderboard, archetype titles, and a cyan burst on a new #1; tabs synchronize locally with `BroadcastChannel` and a storage-event fallback.
-- **Hidden booth staff controls:** press `Ctrl+Shift+S` to open staff tools for the live board, pro benchmark, CSV export, and daily-board reset/undo.
-- **Shortcuts:** `M` toggles sound, `F` flips webcam lean directions, and `R` restarts the highlight replay on Results; controls ignore keys typed into text fields.
-- **Vision calibration harness:** open `?lab` to inspect camera tracking and run the lean calibration test.
+## Who this is for and why
 
-## Run Locally
+Event booths get people who have half a minute, have never seen the game, and often have friends waiting. So the game has to explain itself on its start screen, finish quickly, and give onlookers something to watch. It also has to work on unreliable venue Wi-Fi, and nobody should have to wonder where their camera picture goes.
 
-From the project directory, run these three commands:
+## How to play
+
+1. **Lean** left or right to uncover that lane (or hold `A` / `D`).
+2. **Click** red drones before they fire.
+3. **Don't click** cyan decoys. Watch one until it leaves for a discipline bonus.
+
+Standing in cover is always safe, but it scores nothing.
+
+| Start screen | Score card |
+| --- | --- |
+| ![Start screen with the three steps and both play buttons](docs/screenshots/start.jpg) | ![Score card with reaction times, coach line and replay](docs/screenshots/results.jpg) |
+
+The screenshots come from scripted keyboard rounds in a headless browser, so the scores in them are not from real players.
+
+## Features
+
+- **Webcam leaning with a keyboard fallback.** A short calibration learns your lean. If you barely move, it asks you to lean further, then offers the keyboard.
+- **Three phases.** `WARMUP`, `MIND GAMES` (armored drones, jiggle-peek bonus) and `CLUTCH TIME` (double-point Overdrive drones).
+- **Challenge a Friend.** The next player gets the same drones at the same times, with your score to beat.
+- **Live booth board.** Open `?board` on a second monitor for the daily top 10, and the current player's score, streak, time left and pace against the pro or today's leader.
+- **Fair comparison.** Every score is labelled webcam or keyboard.
+- **Score card.** Left and right reaction times, a coaching line, a five-second replay drawn from numbers only, and a PNG to take away.
+- **Private and offline.** Camera frames stay in browser memory, a strict Content Security Policy blocks outside connections, and after one visit the app launches with Wi-Fi off.
+- **Staff tools.** `Ctrl+Shift+S` sets a pro benchmark, exports CSV, and resets or restores the day's board.
+- **Shortcuts.** `M` sound, `P` pulse, `F` flip left and right, `R` restart the replay.
+
+![The second-monitor board during a round](docs/screenshots/live-board.jpg)
+
+## Run locally
 
 ```bash
 npm install
@@ -30,31 +46,39 @@ npm run dev
 npm test
 ```
 
-Vite prints the local URL (usually `http://localhost:5173`). Camera access is available on `localhost` and on HTTPS deployments; allow camera permission when prompted. Keyboard play does not require a camera.
+Open the URL Vite prints (usually `http://localhost:5173`). Browsers allow the camera only on `localhost` or HTTPS.
 
-## Static Deployment
+## Deploy and booth setup
 
-The repository includes Vercel and Netlify settings for `npm run build` and the `dist/` output directory. Deploy the repository root with either provider; no server-side runtime or external model CDN is required. The build prepares a content-versioned service-worker cache for every file in `dist/`, including `/wasm/*` and `/models/blaze_face_short_range.tflite`. On HTTPS or localhost, let the first production visit finish caching; later launches can use the installed app with Wi-Fi disabled. For a disconnected booth's first launch, serve the built files from a local static server.
+Vercel and Netlify settings are included: build with `npm run build`, publish `dist/`. No server code or outside model host is needed.
 
-## JetBrains Tooling
+- Load the page once while online and let it cache before taking the booth offline.
+- Run the board in the same browser on the same computer as the game. Scores belong to the address, so keep one URL and port for the whole event.
+- Players should be within about 2 m of the camera.
 
-- **WebStorm:** TypeScript project editing, terminal, and local Vite development.
-- **JetBrains Air:** assisted browser and workflow checks during iteration.
-- **Junie:** AI-assisted implementation and code review, guided by the repository's `.junie/guidelines.md`.
+## Methodology
 
-## Verification
+- **Tools.** I wrote and ran the project in **WebStorm** (editor and terminal), ran my agent sessions in **JetBrains Air**, and used **Junie** to implement and check the work.
+- **Small phases.** Each request named one feature area and ended with `npm test` and `npm run build`.
+- **Standing rules.** [`.junie/guidelines.md`](.junie/guidelines.md) holds the rules every session had to keep: offline only, camera frames never saved, original art and names, keyboard fallback, and game logic with no DOM.
+- **Testable core.** Rules take time and randomness as inputs, so 45-second rounds run instantly in Vitest.
+- **Checks.** 171 tests in 23 files cover the logic, including 50 rounds back to back. Layout, offline launch and the two-window board were checked in headless Chrome with a fake camera.
 
-The current suite contains **138 passing tests across 18 files**. `npm run build` runs TypeScript checking, Vite production bundling, and offline precache generation.
+The full story is in [AI_WORKFLOW_STORY.md](AI_WORKFLOW_STORY.md). Asset sources are in [CREDITS.md](CREDITS.md).
 
-## Booth Playtest Results
+## Playtest results
 
-Fill this in after a 10–15 person playtest; no playtest results are claimed yet.
+Not recorded yet.
 
 | Measure | Result |
 | --- | --- |
-| Participants | `[add count]` |
-| Players who completed a round | `[add count / total]` |
-| Preferred controls (webcam / keyboard) | `[add result]` |
-| Webcam tracking feel (lag / jitter) | `[add observations]` |
-| Dim-light and bystander behavior | `[add observations]` |
-| Player feedback / changes to make | `[add notes]` |
+| Participants | — |
+| Completed a round | — |
+| Preferred controls (webcam / keyboard) | — |
+| Webcam tracking feel | — |
+| Dim light and bystanders | — |
+| Changes made from feedback | — |
+
+## Licence
+
+[MIT](LICENSE) for the code. Third-party files keep their own terms, listed in [CREDITS.md](CREDITS.md).
