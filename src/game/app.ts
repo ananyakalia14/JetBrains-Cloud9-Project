@@ -14,9 +14,10 @@ import { LeanToStart, type LeanToStartStatus } from './attract'
 import { GameAssets } from './assets'
 import { GameAudio } from './audio'
 import { calibrationOutcome } from './calibrationFlow'
+import { ChallengeSlot, challengeVerdict, type Challenge } from './challenge'
 import { coachInsight } from './coachInsight'
 import { AttractDemo } from './demo'
-import { GameEngine, rankGrade, type GameEvent, type RoundMetrics } from './gameEngine'
+import { GameEngine, rankGrade, ROUND_DURATION_MS, type GameEvent, type RoundMetrics } from './gameEngine'
 import { Leaderboard, modeLabel, type PlayMode } from './leaderboard'
 import { drawReplay, ReplayRecorder, type ReplayFrame } from './replay'
 import { downloadScoreCard } from './scoreCardExport'
@@ -34,8 +35,11 @@ import {
 import { canOpenStaffPanel, createStaffPanel } from './staffPanel'
 import { HeldLeanKeys } from './input'
 import { roundPrompt } from './onboarding'
+import { paceRace } from './pace'
 
 const CALIBRATION_MS = 5000
+/** How often spectators get the score while a round runs. */
+const LIVE_INTERVAL_MS = 250
 /** Gives a player who started by leaning time to straighten up before sampling. */
 const LEAN_START_LEAD_MS = 1200
 /** Long enough to read "Lean further" and straighten up again. */
@@ -67,6 +71,10 @@ document.querySelector<HTMLDivElement>('#app')!.innerHTML = `
     <section id="start-screen" class="screen">
       <p class="eyebrow">45-SECOND TACTICAL RANGE</p>
       <h1>LEAN <span>&amp;</span> CLEAR</h1>
+      <div id="challenge-banner" class="challenge-banner" hidden>
+        <p id="challenge-text" role="status"></p>
+        <button id="challenge-cancel" type="button">Cancel</button>
+      </div>
       <ol class="how-to" aria-label="How to play">
         <li><strong>LEAN</strong> to uncover<small>or hold A / D</small></li>
         <li class="fire"><strong>CLICK</strong> red drones<small>before they fire</small></li>
@@ -96,7 +104,7 @@ document.querySelector<HTMLDivElement>('#app')!.innerHTML = `
     </section>
 
     <section id="results-screen" class="screen" hidden>
-      <p class="eyebrow">ROUND COMPLETE</p>
+      <p id="results-eyebrow" class="eyebrow">ROUND COMPLETE</p>
       <dl class="score-card">
         <div class="score-main"><dt>Final score</dt><dd id="result-score"></dd></div>
         <div class="score-rank"><dt>Rank</dt><dd id="result-grade"></dd></div>
@@ -122,6 +130,7 @@ document.querySelector<HTMLDivElement>('#app')!.innerHTML = `
         <label for="initials-input">Initials</label>
         <input id="initials-input" maxlength="3" placeholder="AAA" spellcheck="false" />
         <button id="submit-button" class="primary" type="submit">Play Again</button>
+        <button id="challenge-button" type="button">Challenge a Friend</button>
         <button id="save-card-button" type="button">Save Score Card (PNG)</button>
         <button id="results-menu-button" type="button">Main Menu</button>
       </form>
@@ -163,6 +172,8 @@ const dailyRank = element('daily-rank')
 const cameraFallback = element('camera-fallback')
 const lightingStatus = element('lighting-status')
 const promptPanel = element('round-prompt')
+const challengeBanner = element('challenge-banner')
+const challengeText = element('challenge-text')
 
 const engine = new GameEngine()
 const assets = new GameAssets()
@@ -177,6 +188,7 @@ const leanToStart = new LeanToStart()
 const countdown = new InactivityCountdown()
 const resultGate = new ResultActionGate()
 const heldKeys = new HeldLeanKeys()
+const challengeSlot = new ChallengeSlot()
 
 const leaderboard = new Leaderboard()
 const publish = createPublisher(leaderboard)
@@ -211,6 +223,37 @@ let resultsMetrics: RoundMetrics | null = null
 let exportInitials = 'AAA'
 let roundStartedAt = 0
 let hasFired = false
+/** The challenge the current round is answering. */
+let activeChallenge: Challenge | null = null
+/** Spectators always compare with the pro or today's leader, even during a friend challenge. */
+let spectatorBenchmark: { readonly label: string; readonly score: number } | null = null
+let liveSentAt = -Infinity
+
+function publishLive(now: number): void {
+  if (engine.state !== 'PLAYING' || now - liveSentAt < LIVE_INTERVAL_MS) return
+  liveSentAt = now
+
+  const { score } = engine.getMetrics()
+  const benchmark = spectatorBenchmark
+  publish.live({
+    score,
+    streak: engine.currentStreak,
+    remainingMs: engine.timeRemainingMs,
+    pace: benchmark
+      ? { label: benchmark.label, delta: paceRace(score, benchmark.score, ROUND_DURATION_MS - engine.timeRemainingMs).delta }
+      : null,
+    target: activeChallenge?.score ?? null,
+  })
+}
+
+function renderChallengeBanner(): void {
+  const challenge = challengeSlot.current(performance.now())
+  challengeBanner.hidden = challenge === null
+  if (!challenge) return
+
+  const text = `FRIEND CHALLENGE · Same drones. Beat ${challenge.initials}: ${challenge.score}`
+  if (challengeText.textContent !== text) challengeText.textContent = text
+}
 
 function updatePrompt(now: number): void {
   const prompt = engine.state === 'PLAYING' ? roundPrompt(mode, now - roundStartedAt, hasFired) : null
@@ -397,9 +440,14 @@ function startRound(): void {
   resultsMetrics = null
   exportInitials = 'AAA'
   silenceRound()
-  activeBenchmark = bestAvailableBenchmark()
+  activeChallenge = challengeSlot.current(now)
+  activeBenchmark = activeChallenge
+    ? { label: `BEAT ${activeChallenge.score}`, score: activeChallenge.score }
+    : bestAvailableBenchmark()
+  spectatorBenchmark = bestAvailableBenchmark()
+  liveSentAt = -Infinity
   publish('IN_PROGRESS')
-  engine.startRound(now)
+  engine.startRound(now, activeChallenge?.script)
   roundStartedAt = now
   hasFired = false
   stance = currentStance()
@@ -432,6 +480,11 @@ function showResults(metrics: RoundMetrics, now: number): void {
   element('result-streak').textContent = String(metrics.bestStreak)
   element('result-details').textContent =
     `Hits ${metrics.hits} · Misses ${metrics.misses} · Decoys clicked ${metrics.decoysTriggered} · Hits taken ${metrics.hitsTaken} · Jiggle returns ${metrics.jiggleBonuses}`
+  element('results-eyebrow').textContent = activeChallenge
+    ? `FRIEND CHALLENGE · ${challengeVerdict(metrics.score, activeChallenge)}`
+    : 'ROUND COMPLETE'
+  if (activeChallenge) challengeSlot.clear()
+  activeChallenge = null
   const insight = coachInsight(metrics)
   element('coach-title').textContent = insight.title
   element('coach-sentence').textContent = insight.sentence
@@ -490,6 +543,9 @@ function showAttract(message = '', connectCamera = true): void {
   pendingResult = null
   heldKeys.clear()
   initialsInput.blur()
+  activeChallenge = null
+  challengeSlot.hold(performance.now())
+  renderChallengeBanner()
   calibrationStartedAt = null
   leanStance = 'CENTER'
   headLean = 0
@@ -626,6 +682,7 @@ async function startWithWebcam(leadMs = 0): Promise<void> {
   audio.unlock()
   cameraFallback.hidden = true
   heldKeys.clear()
+  challengeSlot.hold(performance.now())
   const request = ++session
   mode = 'webcam'
   calibrator.reset()
@@ -744,6 +801,21 @@ startScreen.querySelector('h1')!.addEventListener('click', (event) => {
   if (event.detail === 3) openStaffPanel()
 })
 element('results-menu-button').addEventListener('click', () => showAttract())
+element('challenge-button').addEventListener('click', () => {
+  if (!pendingResult || engine.state !== 'RESULTS') return
+
+  audio.unlock()
+  const now = performance.now()
+  const initials = sanitizeInitials(initialsInput.value)
+  // Typed initials are saved on the way out, so the first score is not lost.
+  if (initials && resultGate.next(now, true) === 'SAVE') onScoreSubmit({ initials, ...pendingResult })
+  challengeSlot.offer({ initials: initials || 'P1', score: pendingResult.metrics.score, script: engine.spawnLog }, now)
+  showAttract()
+})
+element('challenge-cancel').addEventListener('click', () => {
+  challengeSlot.clear()
+  renderChallengeBanner()
+})
 menuButton.addEventListener('click', () => showAttract())
 muteButton.addEventListener('click', () => {
   toggleMute()
@@ -875,6 +947,8 @@ function frame(): void {
   if (engine.state === 'PLAYING') audio.pulse(engine.timeRemainingMs)
   updateCountdown(now)
   updatePrompt(now)
+  publishLive(now)
+  if (engine.state === 'IDLE') renderChallengeBanner()
   if (engine.state === 'RESULTS') drawReplay(replayCanvas, highlightFrames, now - replayStartedAt)
   // Held keys and keyboard play let the gauge follow the camera instead of the face.
   const lean = mode === 'webcam' && !heldKeys.stance ? (flipped ? -headLean : headLean) : undefined

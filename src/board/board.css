@@ -64,6 +64,52 @@ body {
   animation: pill-pulse 0.8s ease-in-out infinite;
 }
 
+.live {
+  display: flex;
+  gap: 1vw;
+  margin-top: 1.2vh;
+}
+
+.live div {
+  flex: 1;
+  padding: 0.4vh 0.5vw;
+  background: rgba(0, 174, 239, 0.14);
+  border: 3px solid #00aeef;
+  border-radius: 12px;
+}
+
+.live span {
+  display: block;
+  font-size: min(1.3vw, 2.2vh);
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: #7fd4f7;
+}
+
+.live strong {
+  font-size: min(4.4vw, 6vh);
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+  color: #eefaff;
+}
+
+.live .is-behind {
+  border-color: #ffb238;
+  background: rgba(255, 178, 56, 0.14);
+}
+
+/* The live strip needs room, so the table tightens while someone is playing. */
+.board.is-live td {
+  padding: 0;
+  font-size: min(2.2vw, 3vh);
+}
+
+.board.is-live td:nth-child(7),
+.board.is-live td:last-child {
+  font-size: min(1.4vw, 2.4vh);
+}
+
 .pro {
   margin: 1.5vh 0 0;
   padding: 1vh 1vw;

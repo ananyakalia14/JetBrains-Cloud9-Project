@@ -20,6 +20,16 @@ export interface Target {
   readonly offsetY: number
 }
 
+/** One spawn as it happened, timed from the start of the round, so it can be played again. */
+export interface SpawnRecord {
+  readonly atMs: number
+  readonly kind: TargetKind
+  readonly lane: Lane
+  readonly slot: number
+  readonly offsetX: number
+  readonly offsetY: number
+}
+
 export interface RoundMetrics {
   readonly score: number
   readonly hits: number
@@ -143,6 +153,9 @@ export class GameEngine {
   private jiggleBonuses = 0
   private peekStartedAt: number | null = null
   private peekTaggedHostile = false
+  private script: readonly SpawnRecord[] | null = null
+  private scriptCursor = 0
+  private spawned: SpawnRecord[] = []
 
   constructor({ rng = Math.random, autoSpawn = true }: GameEngineOptions = {}) {
     this.rng = rng
@@ -159,6 +172,11 @@ export class GameEngine {
 
   get targets(): readonly Target[] {
     return this.activeTargets
+  }
+
+  /** Every spawn of this round so far. */
+  get spawnLog(): readonly SpawnRecord[] {
+    return [...this.spawned]
   }
 
   get currentStreak(): number {
@@ -200,11 +218,19 @@ export class GameEngine {
     this.currentState = 'IDLE'
   }
 
-  startRound(now: number): void {
+  /**
+   * With a `script`, that recorded round is played again: every drone arrives on time whatever the
+   * player does, and nothing is left to chance.
+   */
+  startRound(now: number, script: readonly SpawnRecord[] | null = null): void {
     this.resetRound()
     this.currentState = 'PLAYING'
     this.startedAt = now
     this.clock = now
+    if (script) {
+      this.script = script
+      return
+    }
     this.nextSpawnAt = now + FIRST_SPAWN_DELAY_MS
     const burstCount = 1 + Math.floor(this.rng() * 2)
     this.burstSchedule = burstCount === 1 ? [now + 37_000] : [now + 33_000, now + 40_000]
@@ -244,11 +270,13 @@ export class GameEngine {
         null,
       )
       const expiresAt = expiring?.expiresAt ?? Infinity
-      const spawnAt = this.autoSpawn ? this.nextSpawnAt : Infinity
+      const scripted = this.script?.[this.scriptCursor]
+      let spawnAt = this.autoSpawn ? this.nextSpawnAt : Infinity
+      if (this.script) spawnAt = scripted ? this.startedAt + scripted.atMs : Infinity
       const phaseAt = this.nextPhaseIndex < PHASES.length
         ? this.startedAt + PHASES[this.nextPhaseIndex].atMs
         : Infinity
-      const burstAt = this.autoSpawn ? this.nextBurstAt : Infinity
+      const burstAt = this.autoSpawn && !this.script ? this.nextBurstAt : Infinity
 
       if (phaseAt <= until && phaseAt <= expiresAt && phaseAt <= spawnAt && phaseAt <= burstAt) {
         this.advanceClock(phaseAt)
@@ -265,7 +293,7 @@ export class GameEngine {
         else this.nextBurstAt = burstAt + SPAWN_RETRY_MS
       } else if (spawnAt <= until && spawnAt < endsAt) {
         this.advanceClock(spawnAt)
-        const spawned = this.spawnRandom(spawnAt)
+        const spawned = scripted ? this.spawnRecorded(scripted, spawnAt) : this.spawnRandom(spawnAt)
         if (spawned) events.push({ type: 'SPAWN', target: spawned })
       } else {
         break
@@ -356,6 +384,10 @@ export class GameEngine {
     const slot = this.freeSlot(lane)
     if (slot === null) return null
 
+    return this.addTarget(kind, lane, slot, now, offsetX, offsetY)
+  }
+
+  private addTarget(kind: TargetKind, lane: Lane, slot: number, now: number, offsetX: number, offsetY: number): Target {
     const lifetime = kind === 'DECOY'
       ? DECOY_LIFETIME_MS
       : kind === 'OVERDRIVE'
@@ -373,7 +405,16 @@ export class GameEngine {
       offsetY,
     }
     this.activeTargets.push(target)
+    this.spawned.push({ atMs: now - this.startedAt, kind, lane, slot, offsetX, offsetY })
+    if (kind === 'OVERDRIVE') this.burstsSpawned += 1
     return target
+  }
+
+  /** Skips the lane and hostile limits: a slower challenger must not be spared any recorded drone. */
+  private spawnRecorded({ kind, lane, slot, offsetX, offsetY }: SpawnRecord, now: number): Target {
+    this.scriptCursor += 1
+    const taken = this.activeTargets.some((target) => target.lane === lane && target.slot === slot)
+    return this.addTarget(kind, lane, taken ? (this.freeSlot(lane) ?? slot) : slot, now, offsetX, offsetY)
   }
 
   getMetrics(): RoundMetrics {
@@ -424,6 +465,9 @@ export class GameEngine {
     this.jiggleBonuses = 0
     this.peekStartedAt = null
     this.peekTaggedHostile = false
+    this.script = null
+    this.scriptCursor = 0
+    this.spawned = []
   }
 
   private advanceClock(to: number): void {
@@ -479,7 +523,6 @@ export class GameEngine {
     if (this.freeSlot(lane) === null) lane = lane === 'LEFT' ? 'RIGHT' : 'LEFT'
     const target = this.spawn('OVERDRIVE', lane, now, this.rng() * 2 - 1, this.rng() * 2 - 1)
     if (!target) return null
-    this.burstsSpawned += 1
     this.burstCursor += 1
     this.nextBurstAt = this.burstSchedule[this.burstCursor] ?? Infinity
     return target

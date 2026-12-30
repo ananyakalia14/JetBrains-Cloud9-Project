@@ -15,6 +15,7 @@ import {
   SHOT_COOLDOWN_MS,
   type GameEvent,
   type Lane,
+  type SpawnRecord,
   type Target,
 } from './gameEngine'
 
@@ -435,6 +436,70 @@ describe('spawner', () => {
     expect(bursts.length).toBeGreaterThanOrEqual(1)
     expect(bursts.length).toBeLessThanOrEqual(2)
     expect(bursts.every((event) => event.type === 'SPAWN' && event.target.expiresAt - event.target.spawnedAt === 650)).toBe(true)
+  })
+})
+
+describe('recorded spawns for a friend challenge', () => {
+  type Play = 'IDLE' | 'SHARP' | 'WILD'
+
+  function playRound(engine: GameEngine, startedAt: number, play: Play, script: readonly SpawnRecord[] | null = null) {
+    const spawned: Target[] = []
+    engine.startRound(startedAt, script)
+    for (let now = startedAt; engine.state === 'PLAYING'; now += 50) {
+      const events = engine.update(now)
+      if (play === 'SHARP') {
+        const drone = engine.targets.find(({ kind }) => kind !== 'DECOY')
+        if (drone) events.push(...engine.setStance(drone.lane, now), ...engine.shoot(drone.id, now))
+      } else if (play === 'WILD') {
+        events.push(...engine.setStance(now % 300 < 150 ? 'LEFT' : 'RIGHT', now), ...engine.shoot(null, now))
+      }
+      for (const event of events) if (event.type === 'SPAWN') spawned.push(event.target)
+    }
+    return spawned.map(({ kind, lane, offsetX, offsetY, spawnedAt, expiresAt }) => ({
+      kind,
+      lane,
+      offsetX,
+      offsetY,
+      atMs: Math.round(spawnedAt - startedAt),
+      lifetimeMs: Math.round(expiresAt - spawnedAt),
+    }))
+  }
+
+  it.each(['IDLE', 'SHARP', 'WILD'] as const)('gives a %s challenger the same drones at the same times', (play) => {
+    const first = new GameEngine({ rng: seededRng(11) })
+    const original = playRound(first, 0, 'SHARP')
+    const script = first.spawnLog
+
+    // A different random source and a fractional start time, as on a real second round.
+    const second = new GameEngine({ rng: seededRng(999) })
+    expect(playRound(second, 812_345.678, play, script)).toEqual(original)
+    expect(original.length).toBeGreaterThan(30)
+  })
+
+  it('never drops a recorded drone because slots or the hostile limit are taken', () => {
+    const drone = { atMs: 100, kind: 'HOSTILE', lane: 'LEFT', slot: 0, offsetX: 0, offsetY: 0 } as const
+    const engine = new GameEngine()
+    engine.startRound(0, [drone, drone, drone])
+    engine.update(100)
+
+    expect(engine.targets).toHaveLength(3)
+    expect(engine.targets.map(({ slot }) => slot)).toEqual([0, 1, 0])
+  })
+
+  it('keeps its own copy of the log and goes back to random spawns next round', () => {
+    const engine = new GameEngine({ rng: seededRng(3) })
+    engine.startRound(0)
+    engine.update(ROUND_DURATION_MS)
+    const script = engine.spawnLog
+
+    engine.startRound(0, [])
+    engine.update(ROUND_DURATION_MS)
+    expect(engine.spawnLog).toEqual([])
+    expect(script.length).toBeGreaterThan(0)
+
+    engine.startRound(0)
+    engine.update(ROUND_DURATION_MS)
+    expect(engine.spawnLog.length).toBeGreaterThan(0)
   })
 })
 

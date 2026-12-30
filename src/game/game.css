@@ -137,6 +137,27 @@ body {
   letter-spacing: 0.06em;
 }
 
+.challenge-banner {
+  display: flex;
+  align-items: center;
+  gap: 1cqw;
+  margin: 0.4cqh 0;
+  padding: 0.2em 0.8em;
+  color: #070d1a;
+  background: #ffb238;
+  clip-path: polygon(10px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%, 0 10px);
+}
+
+.screen .challenge-banner p {
+  margin: 0.4em 0;
+  font-weight: 800;
+}
+
+.challenge-banner button {
+  padding: 0.3em 0.8em;
+  font-size: max(11px, 1.1cqw);
+}
+
 #start-screen .preview {
   position: absolute;
   top: 3cqh;
