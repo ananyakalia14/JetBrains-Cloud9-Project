@@ -1,7 +1,7 @@
 import { ENTER_RATIO, type LeanState } from '../vision/leanMath'
 import { VIEW_WIDTH, type Point } from './effects'
 
-/** Dust, cover details, and the stand-ins used when a studio image is missing. */
+/** The range, dust, cover details, and the stand-in used when the cover image is missing. */
 const CYAN = '#00aeef'
 const AMBER = '#ffb238'
 /** Dust wraps past the view so camera roll and shake never expose an edge. */
@@ -66,7 +66,7 @@ function project(x: number, y: number, z: number): Point {
   return { x: BACKDROP_WIDTH / 2 + x / z, y: 400 + y / z }
 }
 
-/** An unlit-to-lit indoor range, painted once and then drawn like the studio backdrop. */
+/** An unlit-to-lit indoor range, painted once and reused every frame. */
 export function createBackdrop(): HTMLCanvasElement | null {
   if (typeof document === 'undefined') return null
   const surface = document.createElement('canvas')

@@ -15,10 +15,6 @@ export interface Sprite {
 
 export type ImageLoader = (url: string) => Promise<HTMLImageElement | null>
 
-export const BACKDROP_URL = '/assets/range_bg.png'
-/** The backdrop is zoomed from its top centre to push the watermark in its corner out of the picture. */
-export const BACKDROP_ZOOM = 1.06
-const BACKDROP_ASPECT = 16 / 9
 /** A stalled image must not keep the booth on a blank screen. */
 const PRELOAD_TIMEOUT_MS = 4000
 
@@ -35,12 +31,6 @@ export function spriteSource(name: SpriteName, width: number, height: number): S
   return { x: left * width, y: top * height, width: (right - left) * width, height: (bottom - top) * height }
 }
 
-/** The largest 16:9 area of the image, zoomed and anchored top-centre. */
-export function backdropSource(width: number, height: number): SourceRect {
-  const fittedWidth = Math.min(width, height * BACKDROP_ASPECT) / BACKDROP_ZOOM
-  return { x: (width - fittedWidth) / 2, y: 0, width: fittedWidth, height: fittedWidth / BACKDROP_ASPECT }
-}
-
 function loadImage(url: string): Promise<HTMLImageElement | null> {
   return new Promise((resolve) => {
     const image = new Image()
@@ -52,11 +42,6 @@ function loadImage(url: string): Promise<HTMLImageElement | null> {
 
 export class GameAssets {
   private readonly sprites = new Map<SpriteName, Sprite>()
-  private backdropSprite: Sprite | null = null
-
-  get backdrop(): Sprite | null {
-    return this.backdropSprite
-  }
 
   sprite(name: SpriteName): Sprite | null {
     return this.sprites.get(name) ?? null
@@ -71,11 +56,6 @@ export class GameAssets {
     const loads = (Object.keys(SPRITES) as SpriteName[]).map((name) =>
       store(SPRITES[name].url, (image) => {
         this.sprites.set(name, { image, source: spriteSource(name, image.naturalWidth, image.naturalHeight) })
-      }),
-    )
-    loads.push(
-      store(BACKDROP_URL, (image) => {
-        this.backdropSprite = { image, source: backdropSource(image.naturalWidth, image.naturalHeight) }
       }),
     )
 

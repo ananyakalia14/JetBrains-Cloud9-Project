@@ -1,9 +1,29 @@
 import { describe, expect, it, vi } from 'vitest'
-import { BACKDROP_URL, BACKDROP_ZOOM, backdropSource, GameAssets, spriteSource } from './assets'
+import { GameAssets, spriteSource } from './assets'
 import { GameEngine } from './gameEngine'
 import { GameRenderer, VIEW_HEIGHT, VIEW_WIDTH } from './renderer'
 
 const picture = (naturalWidth: number, naturalHeight: number) => ({ naturalWidth, naturalHeight }) as HTMLImageElement
+
+/** Application sources and page files, read as text. */
+const SOURCES = import.meta.glob(['../**/*.ts', '!../**/*.test.ts', '../../index.html', '../../public/manifest.webmanifest'], {
+  query: '?raw',
+  import: 'default',
+  eager: true,
+}) as Record<string, string>
+const PUBLIC_FILES = Object.keys(import.meta.glob('../../public/**/*')).map((path) => path.replace('../../public', ''))
+
+describe('local asset urls', () => {
+  it('names only files that exist in public/', () => {
+    const urls = Object.values(SOURCES).flatMap((text) =>
+      [...text.matchAll(/['"](\/(?!src\/)[\w./-]+\.(?:png|jpg|svg|tflite|wasm|js|webmanifest))['"]/g)].map(([, url]) => url),
+    )
+
+    expect(urls).toContain('/assets/cover_pillar.png')
+    expect(urls).toContain('/models/blaze_face_short_range.tflite')
+    expect(urls.filter((url) => !PUBLIC_FILES.includes(url))).toEqual([])
+  })
+})
 
 describe('studio assets', () => {
   it('loads only local files and keeps the rest when one is missing or broken', async () => {
@@ -11,14 +31,12 @@ describe('studio assets', () => {
     const assets = new GameAssets()
     await assets.preload(async (url) => {
       urls.push(url)
-      if (url === BACKDROP_URL) return null
       if (url.includes('decoy')) throw new Error('decode failed')
       return picture(1024, 1024)
     })
 
-    expect(urls).toHaveLength(5)
+    expect(urls).toHaveLength(4)
     expect(urls.every((url) => url.startsWith('/assets/'))).toBe(true)
-    expect(assets.backdrop).toBeNull()
     expect(assets.sprite('decoy')).toBeNull()
     expect(assets.sprite('cover')).not.toBeNull()
     expect(assets.sprite('hostile')).not.toBeNull()
@@ -27,24 +45,11 @@ describe('studio assets', () => {
   it('stops waiting for a stalled image and still uses it when it arrives', async () => {
     let arrive: (image: HTMLImageElement) => void = () => undefined
     const assets = new GameAssets()
-    await assets.preload((url) => (url === BACKDROP_URL ? new Promise((resolve) => (arrive = resolve)) : Promise.resolve(null)), 5)
-    expect(assets.backdrop).toBeNull()
+    await assets.preload((url) => (url.includes('cover') ? new Promise((resolve) => (arrive = resolve)) : Promise.resolve(null)), 5)
+    expect(assets.sprite('cover')).toBeNull()
 
-    arrive(picture(1600, 900))
-    await vi.waitFor(() => expect(assets.backdrop).not.toBeNull())
-  })
-
-  it('zooms the backdrop from its top centre, cropping the bottom corners', () => {
-    const source = backdropSource(1600, 900)
-    expect(source.y).toBe(0)
-    expect(source.x * 2 + source.width).toBeCloseTo(1600)
-    expect(source.width).toBeCloseTo(1600 / BACKDROP_ZOOM)
-    expect(source.height).toBeCloseTo(900 / BACKDROP_ZOOM)
-
-    // Any other shape is cropped to 16:9, never stretched.
-    const tall = backdropSource(1536, 1024)
-    expect(tall.width / tall.height).toBeCloseTo(16 / 9)
-    expect(tall.height).toBeLessThan(1024)
+    arrive(picture(832, 1248))
+    await vi.waitFor(() => expect(assets.sprite('cover')).not.toBeNull())
   })
 
   it('crops each sprite to its painted area at any resolution', () => {
@@ -78,8 +83,8 @@ describe('studio assets', () => {
     const assets = new GameAssets()
     await assets.preload(async () => picture(1024, 1024))
     new GameRenderer(canvas, assets).draw(view)
-    // Backdrop, three drones and the cover.
-    expect(drawImage).toHaveBeenCalledTimes(5)
+    // Three drones and the cover.
+    expect(drawImage).toHaveBeenCalledTimes(4)
     vi.unstubAllGlobals()
   })
 })

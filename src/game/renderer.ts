@@ -159,7 +159,7 @@ export class GameRenderer {
   private readonly context: CanvasRenderingContext2D
   private readonly assets: GameAssets
   private readonly glows = new Map<string, HTMLCanvasElement>()
-  private standInBackdrop: HTMLCanvasElement | null = null
+  private backdrop: HTMLCanvasElement | null = null
   private camera: Spring = { position: 0, velocity: 0 }
   private previousNow = 0
   private popups: Popup[] = []
@@ -473,15 +473,11 @@ export class GameRenderer {
     const x = BACKDROP_LEFT - (width - BACKDROP_WIDTH) / 2 - this.cameraOffset * BACKDROP_DRIFT
     const y = BACKDROP_TOP - (height - (BACKDROP_WIDTH * 9) / 16) / 2
 
-    const backdrop = this.assets.backdrop
-    if (backdrop) this.drawSource(backdrop, x, y, width, height)
+    this.backdrop ??= createBackdrop()
+    if (this.backdrop) context.drawImage(this.backdrop, x, y, width, height)
     else {
-      this.standInBackdrop ??= createBackdrop()
-      if (this.standInBackdrop) context.drawImage(this.standInBackdrop, x, y, width, height)
-      else {
-        context.fillStyle = '#080c14'
-        context.fillRect(x, y, width, height)
-      }
+      context.fillStyle = '#080c14'
+      context.fillRect(x, y, width, height)
     }
 
     drawDust(context, now, -this.cameraOffset * LANE_SHIFT)
