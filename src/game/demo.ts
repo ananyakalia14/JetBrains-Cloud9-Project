@@ -13,7 +13,8 @@ const SCRIPT: readonly DemoAction[] = [
   { at: 350, type: 'STANCE', stance: 'LEFT' },
   { at: 650, type: 'SHOOT', target: 'LEFT' },
   { at: 1000, type: 'STANCE', stance: 'CENTER' },
-  { at: 1450, type: 'SPAWN', kind: 'DECOY', lane: 'RIGHT' },
+  // Early enough that the decoy leaves while the bot is still looking at its lane.
+  { at: 1200, type: 'SPAWN', kind: 'DECOY', lane: 'RIGHT' },
   { at: 2050, type: 'STANCE', stance: 'RIGHT' },
   { at: 2150, type: 'SPAWN', kind: 'HOSTILE', lane: 'RIGHT' },
   { at: 2550, type: 'SHOOT', target: 'RIGHT' },

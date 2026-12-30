@@ -105,6 +105,24 @@ describe('decoys', () => {
     expect(types(engine.update(100 + DECOY_LIFETIME_MS))).toEqual(['DECOY_BONUS'])
     expect(engine.getMetrics()).toMatchObject({ score: 50, hitsTaken: 0 })
   })
+
+  it.each(['CENTER', 'RIGHT'] as const)('pays nothing for a Left decoy the player never looked at (%s)', (stance) => {
+    const engine = startedEngine()
+    engine.setStance(stance, 0)
+    engine.spawn('DECOY', 'LEFT', 100)
+
+    expect(types(engine.update(100 + DECOY_LIFETIME_MS))).toEqual(['DECOY_EXPIRED'])
+    expect(engine.getMetrics()).toMatchObject({ score: 0 })
+  })
+
+  it.each([1, 7, 42, 99])('scores zero for a full round with no input (seed %i)', (seed) => {
+    const engine = new GameEngine({ rng: seededRng(seed) })
+    engine.startRound(0)
+
+    const events = engine.update(ROUND_DURATION_MS)
+    expect(events.some(({ type }) => type === 'DECOY_EXPIRED')).toBe(true)
+    expect(engine.getMetrics()).toMatchObject({ score: 0, hits: 0, misses: 0, hitsTaken: 0 })
+  })
 })
 
 describe('incoming fire', () => {

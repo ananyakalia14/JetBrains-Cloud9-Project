@@ -42,6 +42,8 @@ export type GameEvent =
   | { readonly type: 'JIGGLE_BONUS'; readonly points: number }
   | { readonly type: 'DECOY_TAG'; readonly target: Target; readonly points: number }
   | { readonly type: 'DECOY_BONUS'; readonly target: Target; readonly points: number }
+  /** A decoy left while the player was not looking at its lane. */
+  | { readonly type: 'DECOY_EXPIRED'; readonly target: Target }
   | { readonly type: 'DAMAGE'; readonly target: Target; readonly points: number }
   /** A hostile fired without hitting: cover, the other lane, or the post-hit grace saved the player. */
   | { readonly type: 'COVERED'; readonly target: Target }
@@ -487,6 +489,8 @@ export class GameEngine {
     this.remove(target)
 
     if (target.kind === 'DECOY') {
+      // Holding fire only counts if the player saw the decoy.
+      if (this.currentStance !== target.lane) return { type: 'DECOY_EXPIRED', target }
       this.score += DECOY_BONUS
       return { type: 'DECOY_BONUS', target, points: DECOY_BONUS }
     }

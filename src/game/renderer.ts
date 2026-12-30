@@ -237,7 +237,7 @@ export class GameRenderer {
       if (event.type === 'MISS' && pointer) this.popup(pointer.x, pointer.y, `MISS ${event.points}`, AMBER, now)
       else if (event.type === 'JIGGLE_BONUS') {
         this.popup(this.coverX(), 320, `+${event.points} JIGGLE`, GOLD, now)
-      } else if (event.type === 'TAG' || event.type === 'ARMOR_CRACK' || event.type === 'DECOY_TAG' || event.type === 'DECOY_BONUS' || event.type === 'DAMAGE') {
+      } else if (event.type === 'TAG' || event.type === 'ARMOR_CRACK' || event.type === 'DECOY_TAG' || event.type === 'DECOY_BONUS' || event.type === 'DECOY_EXPIRED' || event.type === 'DAMAGE') {
         const world = this.targetPosition(event.target, now)
         const { x, y } = worldToScreen(world, cameraPose(this.cameraOffset))
         if (event.type === 'TAG') {
@@ -253,7 +253,8 @@ export class GameRenderer {
         else if (event.type === 'DECOY_BONUS') {
           this.popup(x, y, `+${event.points} DISCIPLINE`, CYAN, now)
           this.dissolve(world, now)
-        } else this.alerts.push({ label: `CAUGHT! ${event.points}`, color: RED, priority: 2, until: now + 1050 }, now)
+        } else if (event.type === 'DECOY_EXPIRED') this.dissolve(world, now)
+        else this.alerts.push({ label: `CAUGHT! ${event.points}`, color: RED, priority: 2, until: now + 1050 }, now)
       }
 
       if (event.type === 'TAG') this.shake(now, 110, 4)
