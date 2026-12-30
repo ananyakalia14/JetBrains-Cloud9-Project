@@ -23,6 +23,14 @@ describe('local asset urls', () => {
     expect(urls).toContain('/models/blaze_face_short_range.tflite')
     expect(urls.filter((url) => !PUBLIC_FILES.includes(url))).toEqual([])
   })
+
+  it('ships only the vision runtime that the detector loads', () => {
+    // FilesetResolver.forVisionTasks('/wasm') asks for these two on both the GPU and the CPU delegate.
+    expect(PUBLIC_FILES.filter((path) => path.startsWith('/wasm/')).sort()).toEqual([
+      '/wasm/vision_wasm_internal.js',
+      '/wasm/vision_wasm_internal.wasm',
+    ])
+  })
 })
 
 describe('studio assets', () => {
