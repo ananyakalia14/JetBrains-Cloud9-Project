@@ -2,11 +2,14 @@ import type { LeanState } from '../vision/leanMath'
 
 export type GameState = 'IDLE' | 'CALIBRATING' | 'PLAYING' | 'RESULTS'
 export type Lane = 'LEFT' | 'RIGHT'
-export type TargetKind = 'HOSTILE' | 'DECOY'
+export type TargetKind = 'HOSTILE' | 'ARMORED' | 'OVERDRIVE' | 'DECOY'
+export type RankGrade = 'S' | 'A' | 'B' | 'C'
+export type GamePhase = 'WARMUP' | 'MIND GAMES' | 'CLUTCH TIME'
 
 export interface Target {
   readonly id: number
   readonly kind: TargetKind
+  readonly armorCracked: boolean
   readonly lane: Lane
   readonly slot: number
   readonly spawnedAt: number
@@ -28,17 +31,23 @@ export interface RoundMetrics {
   readonly avgReactionRightMs: number | null
   readonly exposurePercent: number
   readonly accuracyPercent: number
+  readonly jiggleBonuses: number
 }
 
 export type GameEvent =
   | { readonly type: 'SPAWN'; readonly target: Target }
+  | { readonly type: 'PHASE'; readonly phase: GamePhase }
   | { readonly type: 'TAG'; readonly target: Target; readonly points: number; readonly streak: number }
+  | { readonly type: 'ARMOR_CRACK'; readonly target: Target; readonly points: number; readonly streak: number }
+  | { readonly type: 'JIGGLE_BONUS'; readonly points: number }
   | { readonly type: 'DECOY_TAG'; readonly target: Target; readonly points: number }
   | { readonly type: 'DECOY_BONUS'; readonly target: Target; readonly points: number }
   | { readonly type: 'DAMAGE'; readonly target: Target; readonly points: number }
+  /** A hostile fired without hitting: cover, the other lane, or the post-hit grace saved the player. */
   | { readonly type: 'COVERED'; readonly target: Target }
-  | { readonly type: 'MISS' }
+  | { readonly type: 'MISS'; readonly points: number }
   | { readonly type: 'BLOCKED' }
+  | { readonly type: 'COOLDOWN' }
   | { readonly type: 'ROUND_END'; readonly metrics: RoundMetrics }
 
 export interface GameEngineOptions {
@@ -56,12 +65,40 @@ export const STREAK_BONUS_POINTS = 10
 export const MAX_STREAK_BONUS_STEPS = 10
 export const DECOY_PENALTY = 150
 export const DECOY_BONUS = 50
-export const DAMAGE_PENALTY = 200
+export const DAMAGE_PENALTY = 100
+/** After a hit, nothing else can hit the player for this long. */
+export const HIT_GRACE_MS = 650
+export const MAX_ACTIVE_HOSTILES = 2
+export const MISS_PENALTY = 20
+export const MISSES_TO_BREAK_STREAK = 2
+export const SHOT_COOLDOWN_MS = 220
+export const ARMORED_CRACK_BONUS = 75
+export const JIGGLE_BONUS_POINTS = 75
+export const JIGGLE_WINDOW_MS = 900
+export const OVERDRIVE_CHARGE_MS = 650
+
+const RANKS: readonly { grade: RankGrade; score: number; accuracy: number }[] = [
+  { grade: 'S', score: 3500, accuracy: 90 },
+  { grade: 'A', score: 2500, accuracy: 75 },
+  { grade: 'B', score: 1200, accuracy: 50 },
+]
+
+/** A grade needs both its score and its accuracy, so volume alone cannot buy a high rank. */
+export function rankGrade(score: number, accuracyPercent: number): RankGrade {
+  return RANKS.find((rank) => score >= rank.score && accuracyPercent >= rank.accuracy)?.grade ?? 'C'
+}
 
 const FIRST_SPAWN_DELAY_MS = 800
 const SPAWN_INTERVAL_START_MS = 1600
 const SPAWN_INTERVAL_END_MS = 750
+const SPAWN_RETRY_MS = 100
 const DECOY_CHANCE = 0.25
+const ARMOR_CHANCE = 0.35
+const PHASES: readonly { readonly atMs: number; readonly phase: GamePhase }[] = [
+  { atMs: 0, phase: 'WARMUP' },
+  { atMs: 15_000, phase: 'MIND GAMES' },
+  { atMs: 30_000, phase: 'CLUTCH TIME' },
+]
 
 const lerp = (from: number, to: number, amount: number): number => from + (to - from) * amount
 
@@ -82,6 +119,9 @@ export class GameEngine {
   private startedAt = 0
   private clock = 0
   private nextSpawnAt = 0
+  private lastShotAt = -Infinity
+  private lastHitAt = -Infinity
+  private consecutiveMisses = 0
   private exposedMs = 0
   private score = 0
   private hits = 0
@@ -91,6 +131,16 @@ export class GameEngine {
   private streak = 0
   private bestStreak = 0
   private reactions: Record<Lane, number[]> = { LEFT: [], RIGHT: [] }
+  private currentPhase: GamePhase = 'WARMUP'
+  private nextPhaseIndex = 0
+  private burstSchedule: number[] = []
+  private burstCursor = 0
+  private nextBurstAt = Infinity
+  private burstsSpawned = 0
+  private armoredSpawned = false
+  private jiggleBonuses = 0
+  private peekStartedAt: number | null = null
+  private peekTaggedHostile = false
 
   constructor({ rng = Math.random, autoSpawn = true }: GameEngineOptions = {}) {
     this.rng = rng
@@ -113,10 +163,29 @@ export class GameEngine {
     return this.streak
   }
 
+  get phase(): GamePhase {
+    return this.currentPhase
+  }
+
+  get overdriveBurstsSpawned(): number {
+    return this.burstsSpawned
+  }
+
+  /** Fastest single tag on either side. */
+  get bestReactionMs(): number | null {
+    const reactions = [...this.reactions.LEFT, ...this.reactions.RIGHT]
+    return reactions.length > 0 ? Math.min(...reactions) : null
+  }
+
   get timeRemainingMs(): number {
     if (this.currentState === 'RESULTS') return 0
     if (this.currentState !== 'PLAYING') return ROUND_DURATION_MS
     return Math.max(0, this.startedAt + ROUND_DURATION_MS - this.clock)
+  }
+
+  cooldownRemainingMs(now: number): number {
+    if (this.currentState !== 'PLAYING') return 0
+    return Math.max(0, this.lastShotAt + SHOT_COOLDOWN_MS - now)
   }
 
   beginCalibration(): void {
@@ -135,11 +204,28 @@ export class GameEngine {
     this.startedAt = now
     this.clock = now
     this.nextSpawnAt = now + FIRST_SPAWN_DELAY_MS
+    const burstCount = 1 + Math.floor(this.rng() * 2)
+    this.burstSchedule = burstCount === 1 ? [now + 37_000] : [now + 33_000, now + 40_000]
+    this.burstCursor = 0
+    this.nextBurstAt = this.burstSchedule[0] ?? Infinity
   }
 
   setStance(stance: LeanState, now: number): GameEvent[] {
     const events = this.update(now)
+    const previous = this.currentStance
     this.currentStance = stance
+    if (previous === 'CENTER' && stance !== 'CENTER') {
+      this.peekStartedAt = this.clock
+      this.peekTaggedHostile = false
+    } else if (previous !== 'CENTER' && stance === 'CENTER') {
+      if (this.peekTaggedHostile && this.peekStartedAt !== null && this.clock - this.peekStartedAt < JIGGLE_WINDOW_MS) {
+        this.score += JIGGLE_BONUS_POINTS
+        this.jiggleBonuses += 1
+        events.push({ type: 'JIGGLE_BONUS', points: JIGGLE_BONUS_POINTS })
+      }
+      this.peekStartedAt = null
+      this.peekTaggedHostile = false
+    }
     return events
   }
 
@@ -157,10 +243,24 @@ export class GameEngine {
       )
       const expiresAt = expiring?.expiresAt ?? Infinity
       const spawnAt = this.autoSpawn ? this.nextSpawnAt : Infinity
+      const phaseAt = this.nextPhaseIndex < PHASES.length
+        ? this.startedAt + PHASES[this.nextPhaseIndex].atMs
+        : Infinity
+      const burstAt = this.autoSpawn ? this.nextBurstAt : Infinity
 
-      if (expiring && expiresAt <= until && expiresAt <= spawnAt) {
+      if (phaseAt <= until && phaseAt <= expiresAt && phaseAt <= spawnAt && phaseAt <= burstAt) {
+        this.advanceClock(phaseAt)
+        const phase = PHASES[this.nextPhaseIndex++].phase
+        this.currentPhase = phase
+        events.push({ type: 'PHASE', phase })
+      } else if (expiring && expiresAt <= until && expiresAt <= spawnAt && expiresAt <= burstAt) {
         this.advanceClock(expiresAt)
         events.push(this.expire(expiring))
+      } else if (burstAt <= until && burstAt < endsAt && burstAt <= spawnAt) {
+        this.advanceClock(burstAt)
+        const spawned = this.spawnOverdrive(burstAt)
+        if (spawned) events.push({ type: 'SPAWN', target: spawned })
+        else this.nextBurstAt = burstAt + SPAWN_RETRY_MS
       } else if (spawnAt <= until && spawnAt < endsAt) {
         this.advanceClock(spawnAt)
         const spawned = this.spawnRandom(spawnAt)
@@ -191,10 +291,20 @@ export class GameEngine {
       return events
     }
 
+    // Rejected shots do not restart the cooldown, so mashing cannot lock the player out.
+    if (this.clock - this.lastShotAt < SHOT_COOLDOWN_MS) {
+      events.push({ type: 'COOLDOWN' })
+      return events
+    }
+    this.lastShotAt = this.clock
+
     const target = this.activeTargets.find(({ id }) => id === targetId)
     if (!target) {
       this.misses += 1
-      events.push({ type: 'MISS' })
+      this.consecutiveMisses += 1
+      if (this.consecutiveMisses >= MISSES_TO_BREAK_STREAK) this.streak = 0
+      this.deduct(MISS_PENALTY)
+      events.push({ type: 'MISS', points: -MISS_PENALTY })
       return events
     }
 
@@ -203,12 +313,12 @@ export class GameEngine {
       return events
     }
 
-    this.remove(target)
-
+    this.consecutiveMisses = 0
     if (target.kind === 'DECOY') {
+      this.remove(target)
       this.decoysTriggered += 1
       this.streak = 0
-      this.score -= DECOY_PENALTY
+      this.deduct(DECOY_PENALTY)
       events.push({ type: 'DECOY_TAG', target, points: -DECOY_PENALTY })
       return events
     }
@@ -216,25 +326,43 @@ export class GameEngine {
     this.hits += 1
     this.streak += 1
     this.bestStreak = Math.max(this.bestStreak, this.streak)
-    const points = TAG_POINTS + STREAK_BONUS_POINTS * Math.min(this.streak - 1, MAX_STREAK_BONUS_STEPS)
-    this.score += points
+    const basePoints = TAG_POINTS + STREAK_BONUS_POINTS * Math.min(this.streak - 1, MAX_STREAK_BONUS_STEPS)
     this.reactions[target.lane].push(this.clock - target.spawnedAt)
+    this.peekTaggedHostile = true
+
+    if (target.kind === 'ARMORED' && !target.armorCracked) {
+      const cracked = { ...target, armorCracked: true }
+      this.activeTargets = this.activeTargets.map((active) => active.id === target.id ? cracked : active)
+      const points = basePoints + ARMORED_CRACK_BONUS
+      this.score += points
+      events.push({ type: 'ARMOR_CRACK', target: cracked, points, streak: this.streak })
+      return events
+    }
+
+    this.remove(target)
+    const points = target.kind === 'OVERDRIVE' ? basePoints * 2 : basePoints
+    this.score += points
     events.push({ type: 'TAG', target, points, streak: this.streak })
     return events
   }
 
+  /** Returns `null` when the lane is full or the hostile limit is reached. */
   spawn(kind: TargetKind, lane: Lane, now: number, offsetX = 0, offsetY = 0): Target | null {
     if (this.currentState !== 'PLAYING') return null
+    if (kind !== 'DECOY' && this.atHostileLimit()) return null
 
     const slot = this.freeSlot(lane)
     if (slot === null) return null
 
     const lifetime = kind === 'DECOY'
       ? DECOY_LIFETIME_MS
-      : lerp(CHARGE_START_MS, CHARGE_END_MS, this.progressAt(now))
+      : kind === 'OVERDRIVE'
+        ? OVERDRIVE_CHARGE_MS
+        : lerp(CHARGE_START_MS, CHARGE_END_MS, this.progressAt(now))
     const target: Target = {
       id: this.nextId++,
       kind,
+      armorCracked: false,
       lane,
       slot,
       spawnedAt: now,
@@ -261,6 +389,7 @@ export class GameEngine {
       avgReactionRightMs: average(this.reactions.RIGHT),
       exposurePercent: elapsed > 0 ? (this.exposedMs / elapsed) * 100 : 0,
       accuracyPercent: shots > 0 ? (this.hits / shots) * 100 : 0,
+      jiggleBonuses: this.jiggleBonuses,
     }
   }
 
@@ -271,6 +400,9 @@ export class GameEngine {
     this.startedAt = 0
     this.clock = 0
     this.nextSpawnAt = 0
+    this.lastShotAt = -Infinity
+    this.lastHitAt = -Infinity
+    this.consecutiveMisses = 0
     this.exposedMs = 0
     this.score = 0
     this.hits = 0
@@ -280,6 +412,16 @@ export class GameEngine {
     this.streak = 0
     this.bestStreak = 0
     this.reactions = { LEFT: [], RIGHT: [] }
+    this.currentPhase = 'WARMUP'
+    this.nextPhaseIndex = 0
+    this.burstSchedule = []
+    this.burstCursor = 0
+    this.nextBurstAt = Infinity
+    this.burstsSpawned = 0
+    this.armoredSpawned = false
+    this.jiggleBonuses = 0
+    this.peekStartedAt = null
+    this.peekTaggedHostile = false
   }
 
   private advanceClock(to: number): void {
@@ -299,15 +441,46 @@ export class GameEngine {
     return null
   }
 
+  private atHostileLimit(): boolean {
+    return this.activeTargets.filter(({ kind }) => kind !== 'DECOY').length >= MAX_ACTIVE_HOSTILES
+  }
+
   private spawnRandom(now: number): Target | null {
-    const kind: TargetKind = this.rng() < DECOY_CHANCE ? 'DECOY' : 'HOSTILE'
+    // Wait before rolling a kind, so retries do not skew the mix towards decoys. An overdue burst goes first.
+    const burstDue = (this.burstSchedule[this.burstCursor] ?? Infinity) <= now
+    if (burstDue || this.atHostileLimit()) {
+      this.nextSpawnAt = now + SPAWN_RETRY_MS
+      return null
+    }
+
+    const decoy = this.rng() < DECOY_CHANCE
+    let kind: TargetKind = decoy ? 'DECOY' : 'HOSTILE'
+    if (!decoy && this.currentPhase === 'MIND GAMES') {
+      if (!this.armoredSpawned || this.rng() < ARMOR_CHANCE) {
+        kind = 'ARMORED'
+      }
+    }
     let lane: Lane = this.rng() < 0.5 ? 'LEFT' : 'RIGHT'
     if (this.freeSlot(lane) === null) lane = lane === 'LEFT' ? 'RIGHT' : 'LEFT'
 
-    const interval = lerp(SPAWN_INTERVAL_START_MS, SPAWN_INTERVAL_END_MS, this.progressAt(now))
+    const phasePace = this.currentPhase === 'CLUTCH TIME' ? 0.7 : this.currentPhase === 'MIND GAMES' ? 0.88 : 1
+    const interval = lerp(SPAWN_INTERVAL_START_MS, SPAWN_INTERVAL_END_MS, this.progressAt(now)) * phasePace
     this.nextSpawnAt = now + interval * (0.85 + this.rng() * 0.3)
 
-    return this.spawn(kind, lane, now, this.rng() * 2 - 1, this.rng() * 2 - 1)
+    const target = this.spawn(kind, lane, now, this.rng() * 2 - 1, this.rng() * 2 - 1)
+    if (target?.kind === 'ARMORED') this.armoredSpawned = true
+    return target
+  }
+
+  private spawnOverdrive(now: number): Target | null {
+    let lane: Lane = this.rng() < 0.5 ? 'LEFT' : 'RIGHT'
+    if (this.freeSlot(lane) === null) lane = lane === 'LEFT' ? 'RIGHT' : 'LEFT'
+    const target = this.spawn('OVERDRIVE', lane, now, this.rng() * 2 - 1, this.rng() * 2 - 1)
+    if (!target) return null
+    this.burstsSpawned += 1
+    this.burstCursor += 1
+    this.nextBurstAt = this.burstSchedule[this.burstCursor] ?? Infinity
+    return target
   }
 
   private expire(target: Target): GameEvent {
@@ -318,12 +491,24 @@ export class GameEngine {
       return { type: 'DECOY_BONUS', target, points: DECOY_BONUS }
     }
 
-    if (this.currentStance === 'CENTER') return { type: 'COVERED', target }
+    if (!this.canBeHitBy(target)) return { type: 'COVERED', target }
 
+    this.lastHitAt = this.clock
     this.hitsTaken += 1
     this.streak = 0
-    this.score -= DAMAGE_PENALTY
+    this.deduct(DAMAGE_PENALTY)
     return { type: 'DAMAGE', target, points: -DAMAGE_PENALTY }
+  }
+
+  /** A drone in the other lane only hits a player who stayed out of cover for its whole telegraph. */
+  private canBeHitBy(target: Target): boolean {
+    if (this.currentStance === 'CENTER') return false
+    if (this.clock - this.lastHitAt < HIT_GRACE_MS) return false
+    return target.lane === this.currentStance || (this.peekStartedAt !== null && this.peekStartedAt <= target.spawnedAt)
+  }
+
+  private deduct(points: number): void {
+    this.score = Math.max(0, this.score - points)
   }
 
   private remove(target: Target): void {

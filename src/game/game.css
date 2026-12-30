@@ -1,8 +1,9 @@
 :root {
   font-family: system-ui, 'Segoe UI', sans-serif;
   color: #c9dcec;
-  background: #030914;
+  background: #070d1a;
   color-scheme: dark;
+  font-variant-numeric: tabular-nums;
 }
 
 body {
@@ -54,7 +55,39 @@ body {
   justify-content: center;
   padding: 0 6cqw;
   text-align: center;
-  background: rgba(3, 9, 20, 0.86);
+  background: rgba(7, 13, 26, 0.9);
+}
+
+#start-screen {
+  background: linear-gradient(180deg, rgba(7, 13, 26, 0.82), rgba(7, 13, 26, 0.3) 48%, rgba(7, 13, 26, 0.84));
+}
+
+#start-screen h1 {
+  text-shadow: 0 4px 30px rgba(0, 174, 239, 0.45), 0 3px 12px #070d1a;
+}
+
+#start-screen > p:not(.privacy):not(.message):not(.eyebrow) {
+  max-width: 62cqw;
+  padding: 0.35em 0.8em;
+  color: #eefaff;
+  background: linear-gradient(180deg, rgba(34, 42, 51, 0.88), rgba(12, 16, 22, 0.9));
+  border-top: 2px solid #00aeef;
+  clip-path: polygon(10px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%, 0 10px);
+}
+
+#start-screen .preview {
+  position: absolute;
+  top: 3cqh;
+  left: 2cqw;
+  width: 13cqw;
+}
+
+#results-screen {
+  justify-content: flex-start;
+  overflow-y: auto;
+  padding-top: 1.2cqh;
+  padding-bottom: 1.2cqh;
+  scrollbar-color: #00aeef #070d1a;
 }
 
 .screen-calibration {
@@ -62,6 +95,25 @@ body {
   padding-bottom: 5cqh;
   background: transparent;
   pointer-events: none;
+}
+
+.lighting-status {
+  position: absolute;
+  z-index: 4;
+  /* The floor of the right bay, clear of the camera preview at the foot of the cover. */
+  right: 1.5cqw;
+  bottom: 2.5cqh;
+  max-width: 29cqw;
+  margin: 0;
+  padding: 0.55em 1em;
+  color: #eefaff;
+  background: linear-gradient(180deg, rgba(34, 42, 51, 0.94), rgba(12, 16, 22, 0.94));
+  border-left: 3px solid #ffb238;
+  clip-path: polygon(10px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%, 0 10px);
+  font-size: max(12px, 1.15cqw);
+  font-weight: 700;
+  pointer-events: none;
+  white-space: nowrap;
 }
 
 .screen p {
@@ -77,12 +129,12 @@ h2 {
 }
 
 h1 {
-  font-size: 7cqw;
+  font-size: 5.6cqw;
   letter-spacing: 0.04em;
 }
 
 h1 span {
-  color: #2ee6ff;
+  color: #00aeef;
 }
 
 h2 {
@@ -91,7 +143,7 @@ h2 {
 
 .screen .eyebrow,
 .screen .privacy {
-  color: #2ee6ff;
+  color: #00aeef;
   font-weight: 700;
   letter-spacing: 0.14em;
   font-size: max(11px, 1.3cqw);
@@ -114,9 +166,11 @@ button {
   padding: 0.8em 1.4em;
   font: 700 max(13px, 1.6cqw) system-ui, 'Segoe UI', sans-serif;
   color: #eefaff;
-  background: #0c1f39;
-  border: 2px solid #2ee6ff;
-  border-radius: 8px;
+  background: linear-gradient(180deg, #2a343f, #141a21);
+  border: 1px solid rgba(126, 150, 168, 0.5);
+  border-top: 2px solid #00aeef;
+  border-radius: 0;
+  clip-path: polygon(10px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%, 0 10px);
   cursor: pointer;
 }
 
@@ -135,8 +189,13 @@ button:disabled {
 }
 
 button.primary {
-  color: #03131f;
-  background: #2ee6ff;
+  color: #070d1a;
+  background: #00aeef;
+}
+
+button.keyboard {
+  color: #070d1a;
+  background: #eefaff;
 }
 
 .stage-actions {
@@ -154,34 +213,208 @@ button.primary {
   border-width: 1px;
 }
 
+.stage-actions .control-icon {
+  display: inline-block;
+  min-width: 1.15em;
+  text-align: center;
+}
+
+.stage.is-compact .stage-actions {
+  top: 1.7cqh;
+  right: 1.2cqw;
+  gap: 0.35cqw;
+}
+
+.stage.is-compact .stage-actions button {
+  display: grid;
+  width: 36px;
+  height: 34px;
+  padding: 0;
+  place-items: center;
+  color: #b7c8d6;
+  background: rgba(8, 12, 20, 0.76);
+  border-color: rgba(120, 166, 190, 0.42);
+  font-size: 15px;
+}
+
+.stage.is-compact .stage-actions button:hover,
+.stage.is-compact .stage-actions button[aria-pressed='true'] {
+  color: #dff8ff;
+  border-color: rgba(0, 174, 239, 0.8);
+}
+
+#mute-button[aria-pressed='true'] .control-icon {
+  text-decoration: line-through;
+  opacity: 0.6;
+}
+
+.stage.is-compact .stage-actions .control-label {
+  display: none;
+}
+
+.camera-fallback {
+  position: absolute;
+  z-index: 3;
+  /* On the floor of the range, clear of the drones, the timer and the alerts under it. */
+  bottom: 2.5cqh;
+  left: 1.5cqw;
+  max-width: 29cqw;
+  margin: 0;
+  padding: 0.65em 1em;
+  color: #ffd79a;
+  background: linear-gradient(180deg, rgba(34, 42, 51, 0.94), rgba(12, 16, 22, 0.94));
+  border-left: 3px solid #ffb238;
+  clip-path: polygon(10px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%, 0 10px);
+  font-size: max(11px, 1.15cqw);
+  font-weight: 700;
+  pointer-events: none;
+}
+
+/* The keyboard hint clears the lane once it has been read; a lost camera stays on screen. */
+.camera-fallback.is-brief {
+  animation: notice-out 0.4s 4.5s forwards;
+}
+
+@keyframes notice-out {
+  to {
+    opacity: 0;
+    visibility: hidden;
+  }
+}
+
 .progress {
   width: 45cqw;
   height: 1.6cqh;
   overflow: hidden;
-  background: #0c1f39;
-  border-radius: 99px;
+  background: #1a222b;
 }
 
 .progress span {
   display: block;
   width: 0;
   height: 100%;
-  background: #2ee6ff;
+  background: #00aeef;
+}
+
+.preview {
+  position: relative;
+  width: 19cqw;
+  aspect-ratio: 4 / 3;
+  overflow: hidden;
+  background: #10161d;
+  border: 1px solid rgba(0, 174, 239, 0.8);
+  clip-path: polygon(10px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%, 0 10px);
+}
+
+.preview video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transform: scaleX(-1);
+}
+
+.screen .preview p {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  color: #7f9bb5;
+}
+
+.preview p:empty {
+  pointer-events: none;
+}
+
+.lean-bar {
+  position: relative;
+  width: 52cqw;
+  margin-top: 1cqw;
+  padding: 0.9cqw 0;
+  overflow: hidden;
+  font-size: max(13px, 1.7cqw);
+  letter-spacing: 0.1em;
+  color: #eefaff;
+  background: linear-gradient(180deg, #2a343f, #141a21);
+  border: 1px solid #00aeef;
+  clip-path: polygon(10px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%, 0 10px);
+  animation: lean-pulse 1.6s ease-in-out infinite;
+}
+
+.lean-bar span {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 0;
+  background: #00aeef;
+}
+
+.lean-bar[data-direction='LEFT'] span {
+  right: 50%;
+}
+
+.lean-bar[data-direction='RIGHT'] span {
+  left: 50%;
+}
+
+.lean-bar strong {
+  position: relative;
+}
+
+.lean-bar i {
+  display: inline-block;
+  font-style: normal;
+  animation: lean-nudge 1.6s ease-in-out infinite;
+}
+
+.lean-bar i:last-child {
+  animation-direction: reverse;
+}
+
+@keyframes lean-pulse {
+  50% {
+    filter: brightness(1.45);
+  }
+}
+
+@keyframes lean-nudge {
+  25% {
+    transform: translateX(-0.6em);
+  }
+  75% {
+    transform: translateX(0.6em);
+  }
 }
 
 .score-card {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 1.2cqw;
-  width: 76cqw;
-  margin: 2cqh 0;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 1cqw;
+  width: 70cqw;
+  margin: 1cqh 0;
 }
 
 .score-card div {
-  padding: 2cqh 1cqw;
+  grid-column: span 2;
+  padding: 0.8cqw 1cqw;
   background: #0c1f39;
-  border: 1px solid rgba(46, 230, 255, 0.35);
+  border: 1px solid rgba(0, 174, 239, 0.35);
   border-radius: 10px;
+}
+
+.score-card .reaction {
+  grid-column: span 3;
+}
+
+.score-card .is-faster {
+  background: rgba(0, 174, 239, 0.22);
+  border: 2px solid #00aeef;
+}
+
+.score-card .is-faster dt::after {
+  content: ' · ⚡ FASTER PEEK';
+  color: #eefaff;
+  font-weight: 700;
 }
 
 .score-card dt {
@@ -191,16 +424,362 @@ button.primary {
 
 .score-card dd {
   margin: 0;
-  font-size: 2.8cqw;
+  font-size: 2.6cqw;
   font-weight: 700;
   color: #eefaff;
 }
 
 .score-card .score-main {
-  grid-column: 1 / -1;
+  grid-column: span 4;
 }
 
-.score-card .score-main dd {
-  font-size: 5.5cqw;
-  color: #2ee6ff;
+.score-card .score-main dd,
+.score-card .score-rank dd {
+  font-size: 5cqw;
+  line-height: 1.15;
+  color: #00aeef;
+}
+
+.score-card .score-rank dd[data-grade='S'] {
+  color: #ffb238;
+}
+
+.coach-card {
+  width: 70cqw;
+  margin: 0.5cqh 0;
+  padding: 0.8cqw 1.2cqw;
+  background: linear-gradient(110deg, rgba(0, 174, 239, 0.14), rgba(255, 177, 56, 0.08));
+  border: 1px solid rgba(0, 174, 239, 0.6);
+  border-left: 4px solid #00aeef;
+  border-radius: 10px;
+  text-align: left;
+}
+
+.highlight-card {
+  width: 70cqw;
+  margin: 0.5cqh 0;
+  padding: 0.55cqw 0.8cqw;
+  background: rgba(7, 13, 26, 0.9);
+  border: 1px solid rgba(0, 174, 239, 0.55);
+  border-radius: 10px;
+}
+
+.screen .highlight-title {
+  margin: 0 0 0.35cqh;
+  color: #00aeef;
+  font-size: max(11px, 1.1cqw);
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-align: left;
+}
+
+.highlight-title span {
+  color: #7f9bb5;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+
+#replay-canvas {
+  display: block;
+  width: 100%;
+  height: 12cqh;
+  min-height: 60px;
+  background: #070d1a;
+  border-radius: 6px;
+}
+
+.screen .coach-eyebrow {
+  margin: 0 0 0.3cqh;
+  color: #7f9bb5;
+  font-size: max(10px, 1cqw);
+  font-weight: 700;
+  letter-spacing: 0.16em;
+}
+
+.coach-card h2 {
+  margin: 0;
+  color: #ffd166;
+  font-size: max(16px, 2cqw);
+  letter-spacing: 0.06em;
+}
+
+.screen .coach-card p:last-child {
+  margin: 0.4cqh 0 0;
+  color: #e2f5ff;
+  font-size: max(12px, 1.25cqw);
+}
+
+form.actions {
+  align-items: center;
+  gap: 1.2cqw;
+  margin-top: 0.5cqh;
+  font-size: max(13px, 1.6cqw);
+}
+
+#save-card-button {
+  border-color: #00aeef;
+  color: #eefaff;
+}
+
+input {
+  width: 4.6em;
+  padding: 0.4em;
+  font: 800 max(16px, 2.2cqw) ui-monospace, Consolas, monospace;
+  letter-spacing: 0.3em;
+  text-align: center;
+  text-transform: uppercase;
+  color: #eefaff;
+  background: #070d1a;
+  border: 2px solid #00aeef;
+  border-radius: 8px;
+}
+
+input:focus-visible {
+  outline: 3px solid #ffb238;
+}
+
+.screen .countdown {
+  color: #ffb238;
+  font-weight: 700;
+}
+
+#start-screen .actions {
+  margin-top: 1.5cqh;
+}
+
+.top-strip {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.4cqw 1.6cqw;
+  max-width: 80cqw;
+  padding: 0.5cqw 1.4cqw;
+  font-size: max(11px, 1.3cqw);
+  font-variant-numeric: tabular-nums;
+  background: rgba(12, 16, 22, 0.72);
+  border: 1px solid rgba(126, 150, 168, 0.35);
+}
+
+.top-strip strong {
+  color: #00aeef;
+  letter-spacing: 0.1em;
+}
+
+.top-strip .is-you {
+  color: #ffb238;
+  font-weight: 800;
+}
+
+.screen .daily-rank {
+  min-height: 1.3em;
+  margin: 0.5cqh 0 0;
+  font-size: max(16px, 2.4cqw);
+  font-weight: 800;
+  color: #00aeef;
+}
+
+.staff-panel {
+  width: min(600px, 90vw);
+  padding: 20px 24px;
+  color: #c9dcec;
+  background: #070d1a;
+  border: 2px solid #00aeef;
+  border-radius: 12px;
+}
+
+.staff-panel[open] {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.staff-panel::backdrop {
+  background: rgba(0, 0, 0, 0.7);
+}
+
+.staff-panel h2 {
+  margin: 0;
+  font-size: 22px;
+  text-align: center;
+}
+
+.staff-panel button {
+  padding: 0.6em 1em;
+  font-size: 14px;
+}
+
+.staff-panel button.danger {
+  border-color: #ff5a5f;
+}
+
+.staff-panel form,
+.staff-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.staff-row button {
+  flex: 1;
+}
+
+.staff-panel input {
+  width: 5.5em;
+  padding: 0.3em;
+  font-size: 16px;
+  letter-spacing: 0.05em;
+}
+
+.staff-panel p {
+  min-height: 1.4em;
+  margin: 0;
+  color: #ffb238;
+}
+
+/* Broadcast score card: every section stays visible at once, from a 1280×720 laptop up. */
+#results-screen {
+  box-sizing: border-box;
+  height: 100%;
+  justify-content: flex-start;
+  gap: 0;
+  overflow-y: auto;
+  /* Starts below the icon buttons in the corner. */
+  padding: calc(1.7cqh + 24px) 4cqw 2cqh;
+}
+
+#results-screen > .eyebrow {
+  margin: 0.2cqh 0 0.35cqh;
+  font-size: max(10px, 1cqw);
+  line-height: 1.1;
+}
+
+#results-screen .score-card {
+  width: 76cqw;
+  gap: 0.45cqw;
+  margin: 0.25cqh 0 0.45cqh;
+}
+
+#results-screen .score-card div {
+  min-width: 0;
+  padding: 0.42cqw 0.65cqw;
+  border-radius: 0;
+  background: linear-gradient(180deg, rgba(38, 47, 57, 0.94), rgba(15, 20, 26, 0.96));
+  border-color: rgba(126, 150, 168, 0.35);
+}
+
+#results-screen .score-card dt {
+  font-size: max(10px, 1cqw);
+  line-height: 1.15;
+}
+
+#results-screen .score-card dd {
+  font-size: max(16px, 1.8cqw);
+  line-height: 1.12;
+}
+
+#results-screen .score-card .score-main dd,
+#results-screen .score-card .score-rank dd {
+  font-size: max(25px, 3cqw);
+}
+
+#results-screen .score-card .is-faster {
+  background: linear-gradient(180deg, rgba(0, 174, 239, 0.34), rgba(0, 92, 128, 0.3));
+  border-color: #00aeef;
+}
+
+#results-screen .debrief {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.45cqw;
+  width: 76cqw;
+}
+
+#results-screen .coach-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+#results-screen .coach-card,
+#results-screen .highlight-card {
+  box-sizing: border-box;
+  width: auto;
+  min-width: 0;
+  margin: 0;
+  padding: 0.45cqw 0.7cqw;
+  border-radius: 0;
+}
+
+#results-screen .coach-card h2 {
+  font-size: max(15px, 1.55cqw);
+}
+
+#results-screen .coach-card p:last-child {
+  margin-top: 0.2cqh;
+  font-size: max(11px, 1.05cqw);
+  line-height: 1.2;
+}
+
+#results-screen .highlight-title {
+  margin-bottom: 0.2cqh;
+  font-size: max(10px, 0.95cqw);
+}
+
+#results-screen #replay-canvas {
+  height: auto;
+  min-height: 0;
+  aspect-ratio: 640 / 200;
+  border-radius: 0;
+}
+
+#results-screen .details {
+  margin: 0.2cqh 0;
+  font-size: max(10px, 1cqw);
+  line-height: 1.15;
+}
+
+#results-screen form.actions {
+  gap: 0.7cqw;
+  margin: 0.25cqh 0;
+  font-size: max(11px, 1.1cqw);
+}
+
+#results-screen form.actions button {
+  padding: 0.42em 0.7em;
+  font-size: max(11px, 1.05cqw);
+}
+
+#results-screen input {
+  width: 3.4em;
+  padding: 0.22em;
+  font-size: max(14px, 1.5cqw);
+  border-radius: 0;
+}
+
+#results-screen .daily-rank {
+  min-height: 1.1em;
+  margin: 0.1cqh 0;
+  font-size: max(12px, 1.35cqw);
+  line-height: 1.1;
+}
+
+#results-screen .countdown {
+  margin: 0.15cqh 0;
+  font-size: max(10px, 0.95cqw);
+  line-height: 1.1;
+}
+
+#results-screen .top-strip {
+  gap: 0.25cqw 1cqw;
+  max-width: 84cqw;
+  padding: 0.3cqw 0.8cqw;
+  font-size: max(10px, 1cqw);
+  border-radius: 0;
+}
+
+#results-screen .privacy {
+  margin: 0.2cqh 0 0;
+  font-size: max(10px, 0.95cqw);
+  line-height: 1.1;
 }

@@ -133,6 +133,7 @@ const passCount = document.querySelector<HTMLElement>('#pass-count')!
 const failCount = document.querySelector<HTMLElement>('#fail-count')!
 
 let cameraActive = false
+let cameraRequest = 0
 let keyboardTestMode = false
 let keyboardState: LeanState | null = null
 let keyboardPosition: number | null = null
@@ -146,9 +147,10 @@ let failTotal = 0
 
 function renderSignal(): void {
   const displayPosition = keyboardPosition ?? currentPosition
-  const state = keyboardState ?? (displayPosition === null ? stateMachine.state : stateMachine.update(displayPosition))
+  const state = keyboardState ?? stateMachine.state
 
-  leanState.textContent = displayPosition === null && keyboardState === null ? 'NO FACE' : state
+  // A stance held through a short dropout stays on screen instead of flashing NO FACE.
+  leanState.textContent = displayPosition === null && state === 'CENTER' ? 'NO FACE' : state
   stateDisplay.dataset.state = state
   stateDetail.textContent = keyboardState
     ? 'Keyboard fallback active'
@@ -162,6 +164,21 @@ function renderSignal(): void {
 }
 
 function handleFrame(frame: LeanTrackerFrame): void {
+  if (frame.error) {
+    cameraActive = false
+    currentPosition = null
+    cameraToggle.innerHTML = '<span class="button-icon" aria-hidden="true">◉</span> Enable camera'
+    cameraStatus.textContent = 'CAMERA LOST'
+    cameraStatus.classList.remove('status-live')
+    cameraStatus.classList.add('status-error')
+    previewPlaceholder.classList.remove('is-hidden')
+    calibrateButton.disabled = true
+    stateMachine.reset()
+    cancelCalibration(`${frame.error} A/D and arrow keys remain available.`)
+    renderSignal()
+    return
+  }
+
   currentPosition = frame.position
   faceCount.textContent = String(frame.faceCount)
   faceStatus.textContent = frame.faceCount > 0 ? `LARGEST FACE LOCK · ${frame.faceCount} DETECTED` : 'NO FACE LOCK'
@@ -172,11 +189,8 @@ function handleFrame(frame: LeanTrackerFrame): void {
   }
   previousFrameTimestamp = frame.timestamp
 
-  if (frame.position !== null) {
-    if (activeCalibrationStep) calibrator.recordSample(activeCalibrationStep, frame.position)
-  } else if (keyboardState === null) {
-    stateMachine.reset()
-  }
+  if (frame.position !== null && activeCalibrationStep) calibrator.recordSample(activeCalibrationStep, frame.position)
+  stateMachine.update(frame.position, frame.timestamp)
 
   renderSignal()
 }
@@ -283,11 +297,13 @@ cameraToggle.addEventListener('click', async () => {
     return
   }
 
+  const request = ++cameraRequest
   cameraToggle.disabled = true
   cameraStatus.textContent = 'CONNECTING…'
   cameraStatus.classList.remove('status-error')
   try {
     await tracker.start(camera, handleFrame)
+    if (request !== cameraRequest) return
     cameraActive = true
     previewPlaceholder.classList.add('is-hidden')
     cameraStatus.textContent = 'LOCAL TRACKING'
@@ -296,11 +312,12 @@ cameraToggle.addEventListener('click', async () => {
     calibrateButton.disabled = false
     calibrationInstruction.textContent = 'Start calibration and follow Hold Center → Lean Left → Lean Right.'
   } catch (error) {
+    if (request !== cameraRequest) return
     cameraStatus.textContent = 'CAMERA UNAVAILABLE'
     cameraStatus.classList.add('status-error')
     calibrationInstruction.textContent = cameraErrorMessage(error)
   } finally {
-    cameraToggle.disabled = false
+    if (request === cameraRequest) cameraToggle.disabled = false
   }
 })
 
@@ -366,5 +383,28 @@ document.querySelector<HTMLButtonElement>('#fail-button')!.addEventListener('cli
   failCount.textContent = String(failTotal)
 })
 
-window.addEventListener('beforeunload', () => tracker.stop())
+window.addEventListener('pagehide', () => {
+  cameraRequest += 1
+  if (calibrationTimer !== null) window.clearInterval(calibrationTimer)
+  calibrationTimer = null
+  tracker.stop()
+  cameraActive = false
+  currentPosition = null
+  cameraToggle.disabled = false
+  cameraToggle.innerHTML = '<span class="button-icon" aria-hidden="true">◉</span> Enable camera'
+  cameraStatus.textContent = 'CAMERA OFF'
+  cameraStatus.classList.remove('status-error', 'status-live')
+  previewPlaceholder.classList.remove('is-hidden')
+  calibrateButton.disabled = true
+  cancelCalibration('Camera paused while this page is away. Re-enable it to calibrate.')
+})
+window.addEventListener('pageshow', (event) => {
+  if (!event.persisted) return
+  cameraActive = false
+  cameraStatus.textContent = 'CAMERA OFF'
+  cameraStatus.classList.remove('status-error', 'status-live')
+  previewPlaceholder.classList.remove('is-hidden')
+  cameraToggle.innerHTML = '<span class="button-icon" aria-hidden="true">◉</span> Enable camera'
+  calibrateButton.disabled = true
+})
 renderSignal()

@@ -2,11 +2,17 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <!-- Offline booth rule: block all outbound requests, including MediaPipe's built-in usage logging. -->
-    <meta http-equiv="Content-Security-Policy" content="connect-src 'self' data: blob: ws://localhost:* ws://127.0.0.1:*" />
+    <!-- Offline booth rule: allow local app assets and procedural audio, but no external network resources. -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self'; connect-src 'self' data: blob: ws://localhost:* ws://127.0.0.1:*; worker-src 'self' blob:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self' blob:"
+    />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#07111d" />
+    <meta name="theme-color" content="#070d1a" />
+    <meta name="application-name" content="Lean &amp; Clear" />
     <meta name="description" content="An offline, privacy-first webcam lean-to-peek mini-game." />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" href="/icons/lean-clear.svg" type="image/svg+xml" />
     <title>Lean &amp; Clear</title>
   </head>
   <body>

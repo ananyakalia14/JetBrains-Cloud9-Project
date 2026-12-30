@@ -1,0 +1,19 @@
+{
+  "name": "Lean & Clear",
+  "short_name": "Lean & Clear",
+  "description": "An offline, privacy-first tactical lean-to-peek booth game.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "landscape",
+  "background_color": "#070D1A",
+  "theme_color": "#070D1A",
+  "icons": [
+    {
+      "src": "/icons/lean-clear.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

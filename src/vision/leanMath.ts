@@ -31,7 +31,27 @@ export interface LeanCalibrationThresholds {
   readonly rightExit: number
 }
 
+export const DEFAULT_ALPHA = 0.6
+export const ENTER_RATIO = 0.38
+export const EXIT_RATIO = 0.2
+/** Smallest lean offset used for thresholds, as a fraction of frame width. */
+export const MIN_SPAN = 0.06
+export const DROPOUT_GRACE_MS = 180
+
 const clamp = (value: number): number => Math.min(1, Math.max(0, value))
+
+/** Swaps the lean direction for cameras that deliver an already mirrored feed. */
+export function orientStance(stance: LeanState, flipped: boolean): LeanState {
+  if (!flipped || stance === 'CENTER') return stance
+  return stance === 'LEFT' ? 'RIGHT' : 'LEFT'
+}
+
+/** Continuous head position for display: -1 is the calibrated left lean, 1 the calibrated right. */
+export function leanAmount(position: number, { center, left, right }: LeanCalibrationThresholds): number {
+  const offset = clamp(position) - center
+  const span = Math.max(Math.abs((offset < 0 ? left : right) - center), MIN_SPAN)
+  return Math.min(1, Math.max(-1, offset / span))
+}
 
 function areaFromLandmarks(landmarks: readonly NormalizedPoint[]): number {
   const points = landmarks.filter(({ x, y }) => Number.isFinite(x) && Number.isFinite(y))
@@ -74,7 +94,7 @@ export class EmaSmoother {
   private readonly alpha: number
   private readonly mirrored: boolean
 
-  constructor(alpha = 0.35, mirrored = true) {
+  constructor(alpha = DEFAULT_ALPHA, mirrored = true) {
     if (!Number.isFinite(alpha) || alpha <= 0 || alpha > 1) {
       throw new RangeError('alpha must be greater than 0 and at most 1')
     }
@@ -121,21 +141,18 @@ export class LeanCalibrator {
     const center = this.average(this.samples.center)
     const left = this.average(this.samples.left)
     const right = this.average(this.samples.right)
-    const leftDistance = center - left
-    const rightDistance = right - center
-
-    if (leftDistance < 0.025 || rightDistance < 0.025) {
-      throw new Error('Lean positions must be at least 0.025 apart from center')
-    }
+    // Magnitudes only, so a pre-mirrored camera still calibrates and can be fixed with Flip L/R.
+    const leftDistance = Math.max(Math.abs(center - left), MIN_SPAN)
+    const rightDistance = Math.max(Math.abs(right - center), MIN_SPAN)
 
     return {
       center,
       left,
       right,
-      leftEnter: center - leftDistance * 0.55,
-      leftExit: center - leftDistance * 0.3,
-      rightEnter: center + rightDistance * 0.55,
-      rightExit: center + rightDistance * 0.3,
+      leftEnter: center - leftDistance * ENTER_RATIO,
+      leftExit: center - leftDistance * EXIT_RATIO,
+      rightEnter: center + rightDistance * ENTER_RATIO,
+      rightExit: center + rightDistance * EXIT_RATIO,
     }
   }
 
@@ -153,6 +170,7 @@ export class LeanCalibrator {
 export class LeanStateMachine {
   private currentState: LeanState = 'CENTER'
   private thresholds: LeanCalibrationThresholds | null
+  private lastSeenAt: number | null = null
 
   constructor(thresholds: LeanCalibrationThresholds | null = null) {
     this.thresholds = thresholds
@@ -160,11 +178,18 @@ export class LeanStateMachine {
 
   setThresholds(thresholds: LeanCalibrationThresholds | null): void {
     this.thresholds = thresholds
-    this.currentState = 'CENTER'
+    this.reset()
   }
 
-  update(position: number): LeanState {
+  /** `position` is `null` when no face was detected in the frame taken at `timestamp` (ms). */
+  update(position: number | null, timestamp: number): LeanState {
+    if (position === null) {
+      if (this.lastSeenAt === null || timestamp - this.lastSeenAt > DROPOUT_GRACE_MS) this.reset()
+      return this.currentState
+    }
+
     if (!Number.isFinite(position)) throw new RangeError('position must be finite')
+    this.lastSeenAt = timestamp
     if (!this.thresholds) return this.currentState
 
     const value = clamp(position)
@@ -189,6 +214,7 @@ export class LeanStateMachine {
 
   reset(): void {
     this.currentState = 'CENTER'
+    this.lastSeenAt = null
   }
 
   get state(): LeanState {

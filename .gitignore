@@ -13,6 +13,7 @@ dist-ssr
 *.local
 
 # Editor directories and files
+.idea/workspace.xml
 .vscode/*
 !.vscode/extensions.json
 .DS_Store
