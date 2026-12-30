@@ -228,7 +228,11 @@ function completeCalibration(): void {
 
   try {
     const thresholds = calibrator.getThresholds()
-    if (!thresholds) throw new Error('No face was tracked for all three poses. Keep your face in frame and try again.')
+    if (!thresholds) {
+      throw new Error(calibrator.isMovementTooSmall
+        ? 'Lean further to each side and try again.'
+        : 'No face was tracked for all three poses. Keep your face in frame and try again.')
+    }
 
     stateMachine.setThresholds(thresholds)
     calibrationChip.textContent = 'CALIBRATED'

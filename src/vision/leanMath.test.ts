@@ -157,13 +157,39 @@ describe('LeanCalibrator and LeanStateMachine', () => {
     expect(thresholds.rightExit).toBeCloseTo(0.57)
   })
 
-  it('raises subtle calibration leans to the minimum span', () => {
-    const thresholds = calibrate(0.5, 0.49, 0.5)
+  function sampled(center: number, left: number, right: number): LeanCalibrator {
+    const calibrator = new LeanCalibrator()
+    calibrator.recordSample('center', center)
+    calibrator.recordSample('left', left)
+    calibrator.recordSample('right', right)
+    return calibrator
+  }
+
+  it.each([
+    ['never moved', 0.5, 0.5, 0.5],
+    ['barely swayed', 0.5, 0.49, 0.51],
+    ['only leaned left', 0.5, 0.3, 0.52],
+    ['only leaned right', 0.5, 0.48, 0.7],
+  ])('rejects a player who %s', (_, center, left, right) => {
+    const calibrator = sampled(center, left, right)
+
+    expect(calibrator.getThresholds()).toBeNull()
+    expect(calibrator.isMovementTooSmall).toBe(true)
+  })
+
+  it('accepts a lean of exactly the minimum span on each side', () => {
+    const calibrator = sampled(0.5, 0.5 - MIN_SPAN, 0.5 + MIN_SPAN)
 
     expect(MIN_SPAN).toBe(0.06)
-    expect(thresholds.leftEnter).toBeCloseTo(0.4772)
-    expect(thresholds.leftExit).toBeCloseTo(0.488)
-    expect(thresholds.rightEnter).toBeCloseTo(0.5228)
-    expect(thresholds.rightExit).toBeCloseTo(0.512)
+    expect(calibrator.getThresholds()).not.toBeNull()
+    expect(calibrator.isMovementTooSmall).toBe(false)
+  })
+
+  it('does not blame movement when a pose was never tracked', () => {
+    const calibrator = new LeanCalibrator()
+    calibrator.recordSample('center', 0.5)
+
+    expect(calibrator.getThresholds()).toBeNull()
+    expect(calibrator.isMovementTooSmall).toBe(false)
   })
 })

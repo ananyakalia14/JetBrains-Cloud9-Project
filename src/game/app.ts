@@ -13,6 +13,7 @@ import { LeanTracker, type LeanTrackerFrame } from '../vision/leanTracker'
 import { LeanToStart, type LeanToStartStatus } from './attract'
 import { GameAssets } from './assets'
 import { GameAudio } from './audio'
+import { calibrationOutcome } from './calibrationFlow'
 import { coachInsight } from './coachInsight'
 import { AttractDemo } from './demo'
 import { GameEngine, rankGrade, type GameEvent, type RoundMetrics } from './gameEngine'
@@ -37,6 +38,8 @@ import { roundPrompt } from './onboarding'
 const CALIBRATION_MS = 5000
 /** Gives a player who started by leaning time to straighten up before sampling. */
 const LEAN_START_LEAD_MS = 1200
+/** Long enough to read "Lean further" and straighten up again. */
+const RETRY_LEAD_MS = 2200
 /** Stops a player who is still clicking at the buzzer from skipping the score card. */
 const TOP_STRIP_SIZE = 5
 /** Samples taken while the player is still moving into a pose are ignored. */
@@ -190,6 +193,7 @@ let cameraStart: Promise<void> | null = null
 let pendingResult: Omit<ScoreEntry, 'initials'> | null = null
 let calibrationStartedAt: number | null = null
 let calibrationLeadMs = 0
+let calibrationRetried = false
 let leanStance: LeanState = 'CENTER'
 let thresholds: LeanCalibrationThresholds | null = null
 /** Continuous head position for the cover gauge, before Flip L/R. */
@@ -513,13 +517,21 @@ function updateCalibration(now: number): void {
 
   const progress = Math.min(1, Math.max(0, (now - calibrationStartedAt) / CALIBRATION_MS))
   const stage = CALIBRATION_STEPS[Math.min(CALIBRATION_STEPS.length - 1, Math.floor(progress * CALIBRATION_STEPS.length))]
-  calibrationLabel.textContent = now < calibrationStartedAt ? 'Get ready — back to center' : stage.label
+  const getReady = calibrationRetried ? 'Lean further — start from center' : 'Get ready — back to center'
+  calibrationLabel.textContent = now < calibrationStartedAt ? getReady : stage.label
   calibrationProgress.style.width = `${progress * 100}%`
   if (progress < 1) return
 
   try {
     thresholds = calibrator.getThresholds()
-    if (!thresholds) throw new Error('No face was tracked for all three poses.')
+    const outcome = calibrationOutcome(thresholds !== null, calibrator.isMovementTooSmall, calibrationRetried)
+    if (outcome === 'RETRY') return retryCalibration()
+    if (outcome === 'OFFER_KEYBOARD') {
+      showAttract('Your lean was too small to track. Play with the keyboard, or try the webcam again.')
+      element('keyboard-button').focus()
+      return
+    }
+    if (outcome === 'NO_FACE') throw new Error('No face was tracked for all three poses.')
     leanMachine.setThresholds(thresholds)
     leanStance = 'CENTER'
     headLean = 0
@@ -528,6 +540,15 @@ function updateCalibration(now: number): void {
     const reason = error instanceof Error ? error.message : 'Calibration failed.'
     showAttract(`${reason} Try calibration again, or play with the keyboard.`)
   }
+}
+
+function retryCalibration(): void {
+  calibrationRetried = true
+  calibrator.reset()
+  calibrationStartedAt = null
+  calibrationLeadMs = RETRY_LEAD_MS
+  calibrationLabel.textContent = 'Lean further — start from center'
+  calibrationProgress.style.width = '0%'
 }
 
 function handleFrame(frame: LeanTrackerFrame): void {
@@ -607,6 +628,7 @@ async function startWithWebcam(leadMs = 0): Promise<void> {
   calibrator.reset()
   calibrationStartedAt = null
   calibrationLeadMs = leadMs
+  calibrationRetried = false
   engine.beginCalibration()
   calibrationLabel.textContent = 'Starting camera…'
   calibrationProgress.style.width = '0%'

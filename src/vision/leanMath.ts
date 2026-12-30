@@ -34,7 +34,7 @@ export interface LeanCalibrationThresholds {
 export const DEFAULT_ALPHA = 0.6
 export const ENTER_RATIO = 0.38
 export const EXIT_RATIO = 0.2
-/** Smallest lean offset used for thresholds, as a fraction of frame width. */
+/** Smallest lean that calibration accepts, as a fraction of frame width. */
 export const MIN_SPAN = 0.06
 export const DROPOUT_GRACE_MS = 180
 
@@ -135,15 +135,25 @@ export class LeanCalibrator {
     this.samples[step].push(clamp(position))
   }
 
+  /** All three poses were tracked, but a lean was too close to the centre pose to tell apart. */
+  get isMovementTooSmall(): boolean {
+    if (!this.isComplete) return false
+
+    const center = this.average(this.samples.center)
+    // The tolerance keeps a lean of exactly MIN_SPAN from failing on floating point error.
+    return [this.samples.left, this.samples.right].some((samples) => Math.abs(this.average(samples) - center) < MIN_SPAN - 1e-9)
+  }
+
+  /** `null` when a pose is missing or the player did not move far enough. */
   getThresholds(): LeanCalibrationThresholds | null {
-    if (Object.values(this.samples).some((samples) => samples.length === 0)) return null
+    if (!this.isComplete || this.isMovementTooSmall) return null
 
     const center = this.average(this.samples.center)
     const left = this.average(this.samples.left)
     const right = this.average(this.samples.right)
     // Magnitudes only, so a pre-mirrored camera still calibrates and can be fixed with Flip L/R.
-    const leftDistance = Math.max(Math.abs(center - left), MIN_SPAN)
-    const rightDistance = Math.max(Math.abs(right - center), MIN_SPAN)
+    const leftDistance = Math.abs(center - left)
+    const rightDistance = Math.abs(right - center)
 
     return {
       center,
@@ -160,6 +170,10 @@ export class LeanCalibrator {
     this.samples.center = []
     this.samples.left = []
     this.samples.right = []
+  }
+
+  private get isComplete(): boolean {
+    return Object.values(this.samples).every((samples) => samples.length > 0)
   }
 
   private average(values: readonly number[]): number {
