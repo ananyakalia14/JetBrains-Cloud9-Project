@@ -6,6 +6,8 @@ const base: CoachStats = {
   avgReactionRightMs: null,
   exposurePercent: 20,
   accuracyPercent: 90,
+  hits: 4,
+  misses: 0,
   decoysTriggered: 0,
   hitsTaken: 0,
   bestStreak: 2,
@@ -31,6 +33,13 @@ describe('coach insight', () => {
     expect(coachInsight({ ...base, decoysTriggered: 2, accuracyPercent: 63 })).toMatchObject({
       title: 'TRIGGER HAPPY',
       sentence: 'You tagged 2 decoys at 63% accuracy — confirm the red silhouette before firing.',
+    })
+  })
+
+  it('invites a player who never fired to lean out instead of blaming their aim', () => {
+    expect(coachInsight({ ...base, hits: 0, misses: 0, accuracyPercent: 0, bestStreak: 0 })).toEqual({
+      title: 'WARMING UP',
+      sentence: 'No shots fired yet — lean out from cover and click the red drones.',
     })
   })
 

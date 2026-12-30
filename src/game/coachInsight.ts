@@ -5,6 +5,8 @@ export interface CoachStats {
   readonly avgReactionRightMs: number | null
   readonly exposurePercent: number
   readonly accuracyPercent: number
+  readonly hits: number
+  readonly misses: number
   readonly decoysTriggered: number
   readonly hitsTaken: number
   readonly bestStreak: number
@@ -22,6 +24,10 @@ const rounded = (value: number): number => Math.round(value)
 export function coachInsight(stats: CoachStats | RoundMetrics): CoachInsight {
   const left = stats.avgReactionLeftMs
   const right = stats.avgReactionRightMs
+
+  if (stats.hits + stats.misses + stats.decoysTriggered === 0) {
+    return { title: 'WARMING UP', sentence: 'No shots fired yet — lean out from cover and click the red drones.' }
+  }
 
   if (stats.jiggleBonuses >= 2) {
     return {
