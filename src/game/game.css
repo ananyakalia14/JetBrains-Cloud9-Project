@@ -66,13 +66,75 @@ body {
   text-shadow: 0 4px 30px rgba(0, 174, 239, 0.45), 0 3px 12px #070d1a;
 }
 
-#start-screen > p:not(.privacy):not(.message):not(.eyebrow) {
-  max-width: 62cqw;
-  padding: 0.35em 0.8em;
+.how-to {
+  display: flex;
+  gap: 0.8cqw;
+  margin: 1cqh 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: step;
+}
+
+.how-to li {
+  min-width: 17cqw;
+  padding: 0.45em 0.9em;
+  font-size: max(13px, 1.5cqw);
   color: #eefaff;
-  background: linear-gradient(180deg, rgba(34, 42, 51, 0.88), rgba(12, 16, 22, 0.9));
+  background: linear-gradient(180deg, rgba(34, 42, 51, 0.92), rgba(12, 16, 22, 0.94));
   border-top: 2px solid #00aeef;
   clip-path: polygon(10px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%, 0 10px);
+  counter-increment: step;
+}
+
+.how-to li::before {
+  content: counter(step) ' · ';
+  color: #7f9bb5;
+}
+
+.how-to .fire {
+  border-top-color: #ff5a5f;
+}
+
+.how-to .fire strong {
+  color: #ff8a8e;
+}
+
+.how-to small {
+  display: block;
+  color: #9db6cc;
+  font-size: max(11px, 1.05cqw);
+}
+
+/* Over the cover, between the alert slot and the camera preview, so both lanes stay clear. */
+.round-prompt {
+  position: absolute;
+  z-index: 2;
+  top: 33cqh;
+  left: 50%;
+  width: 27cqw;
+  margin: 0;
+  padding: 0.8cqw 0;
+  transform: translateX(-50%);
+  text-align: center;
+  color: #eefaff;
+  background: rgba(8, 12, 20, 0.86);
+  border-top: 3px solid #00aeef;
+  clip-path: polygon(10px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%, 0 10px);
+  pointer-events: none;
+}
+
+.round-prompt strong {
+  display: block;
+  font-size: max(20px, 2.9cqw);
+  letter-spacing: 0.08em;
+}
+
+.round-prompt span {
+  display: block;
+  color: #ff8a8e;
+  font-size: max(13px, 1.55cqw);
+  font-weight: 800;
+  letter-spacing: 0.06em;
 }
 
 #start-screen .preview {

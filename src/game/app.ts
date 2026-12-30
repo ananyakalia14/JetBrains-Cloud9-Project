@@ -32,6 +32,7 @@ import {
 } from './results'
 import { canOpenStaffPanel, createStaffPanel } from './staffPanel'
 import { HeldLeanKeys } from './input'
+import { roundPrompt } from './onboarding'
 
 const CALIBRATION_MS = 5000
 /** Gives a player who started by leaning time to straighten up before sampling. */
@@ -58,11 +59,16 @@ document.querySelector<HTMLDivElement>('#app')!.innerHTML = `
     </div>
     <p id="camera-fallback" class="camera-fallback" role="alert" hidden></p>
     <p id="lighting-status" class="lighting-status" role="status" hidden></p>
+    <p id="round-prompt" class="round-prompt" role="status" hidden><strong></strong><span></span></p>
 
     <section id="start-screen" class="screen">
       <p class="eyebrow">45-SECOND TACTICAL RANGE</p>
       <h1>LEAN <span>&amp;</span> CLEAR</h1>
-      <p>LEAN LEFT / RIGHT · TAG RED · HOLD ON CYAN</p>
+      <ol class="how-to" aria-label="How to play">
+        <li><strong>LEAN</strong> to uncover<small>or hold A / D</small></li>
+        <li class="fire"><strong>CLICK</strong> red drones<small>before they fire</small></li>
+        <li class="hold"><strong>DON'T CLICK</strong> cyan<small>friendly decoys</small></li>
+      </ol>
       <div class="preview">
         <video id="attract-preview" autoplay muted playsinline aria-label="Mirrored webcam preview"></video>
         <p id="preview-status"></p>
@@ -153,6 +159,7 @@ const submitButton = element<HTMLButtonElement>('submit-button')
 const dailyRank = element('daily-rank')
 const cameraFallback = element('camera-fallback')
 const lightingStatus = element('lighting-status')
+const promptPanel = element('round-prompt')
 
 const engine = new GameEngine()
 const assets = new GameAssets()
@@ -198,6 +205,19 @@ let highlightFrames: readonly ReplayFrame[] = []
 let replayStartedAt = 0
 let resultsMetrics: RoundMetrics | null = null
 let exportInitials = 'AAA'
+let roundStartedAt = 0
+let hasFired = false
+
+function updatePrompt(now: number): void {
+  const prompt = engine.state === 'PLAYING' ? roundPrompt(mode, now - roundStartedAt, hasFired) : null
+  promptPanel.hidden = prompt === null
+  if (!prompt) return
+
+  const [move, fire] = promptPanel.children
+  // Unchanged text is left alone, so a screen reader announces it once.
+  if (move.textContent !== prompt.move) move.textContent = prompt.move
+  if (fire.textContent !== prompt.fire) fire.textContent = prompt.fire
+}
 
 function bestAvailableBenchmark(): { readonly label: string; readonly score: number } | null {
   const pro = leaderboard.getProBenchmark()
@@ -312,6 +332,8 @@ function captureReplay(now: number): void {
 function handleEvents(events: readonly GameEvent[], now: number, click: { readonly x: number; readonly y: number } | null = null): void {
   renderer.react(events, now, pointer)
   for (const event of events) {
+    if (event.type === 'TAG' || event.type === 'ARMOR_CRACK' || event.type === 'DECOY_TAG' || event.type === 'MISS') hasFired = true
+
     if (event.type === 'TAG' || event.type === 'ARMOR_CRACK') {
       replay.addEvent('TAG', now, (click?.x ?? VIEW_WIDTH / 2) / VIEW_WIDTH, (click?.y ?? VIEW_HEIGHT / 2) / VIEW_HEIGHT)
     } else if (event.type === 'DECOY_TAG') {
@@ -371,6 +393,8 @@ function startRound(): void {
   activeBenchmark = bestAvailableBenchmark()
   publish('IN_PROGRESS')
   engine.startRound(now)
+  roundStartedAt = now
+  hasFired = false
   stance = currentStance()
   engine.setStance(stance, now)
   showScreen(null)
@@ -825,6 +849,7 @@ function frame(): void {
   }
   if (engine.state === 'PLAYING') audio.pulse(engine.timeRemainingMs)
   updateCountdown(now)
+  updatePrompt(now)
   if (engine.state === 'RESULTS') drawReplay(replayCanvas, highlightFrames, now - replayStartedAt)
   // Held keys and keyboard play let the gauge follow the camera instead of the face.
   const lean = mode === 'webcam' && !heldKeys.stance ? (flipped ? -headLean : headLean) : undefined
