@@ -627,6 +627,12 @@ input:focus-visible {
   letter-spacing: 0.1em;
 }
 
+.top-strip small {
+  color: #7f9bb5;
+  font-size: 0.72em;
+  letter-spacing: 0.06em;
+}
+
 .top-strip .is-you {
   color: #ffb238;
   font-weight: 800;

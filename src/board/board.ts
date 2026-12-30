@@ -1,5 +1,5 @@
 import './board.css'
-import { LEADERBOARD_KEY, Leaderboard, type LeaderboardEntry } from '../game/leaderboard'
+import { LEADERBOARD_KEY, Leaderboard, modeLabel, type LeaderboardEntry } from '../game/leaderboard'
 import {
   BOARD_SIZE,
   createSnapshot,
@@ -27,7 +27,7 @@ document.querySelector<HTMLDivElement>('#app')!.innerHTML = `
     <p id="pro-banner" class="pro" hidden>★ PRO BENCHMARK <strong id="pro-name"></strong> <strong id="pro-score"></strong> — CAN YOU BEAT IT?</p>
     <table>
       <thead>
-        <tr><th>Rank</th><th>Initials</th><th>Score</th><th>Grade</th><th>Accuracy %</th><th>Fastest Peek (ms)</th><th>Archetype</th></tr>
+        <tr><th>Rank</th><th>Initials</th><th>Score</th><th>Grade</th><th>Accuracy %</th><th>Fastest Peek (ms)</th><th>Mode</th><th>Archetype</th></tr>
       </thead>
       <tbody id="board-rows"></tbody>
     </table>
@@ -58,6 +58,7 @@ function row(entry: LeaderboardEntry, rank: number, isNewest: boolean): HTMLTabl
     entry.grade,
     `${Math.round(entry.accuracyPercent)}%`,
     entry.bestReactionMs === null ? '—' : String(Math.round(entry.bestReactionMs)),
+    modeLabel(entry.mode),
     entry.archetypeTitle || '—',
   ]
   for (const text of cells) tr.insertCell().textContent = text

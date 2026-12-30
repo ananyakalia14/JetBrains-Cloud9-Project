@@ -17,7 +17,7 @@ import { calibrationOutcome } from './calibrationFlow'
 import { coachInsight } from './coachInsight'
 import { AttractDemo } from './demo'
 import { GameEngine, rankGrade, type GameEvent, type RoundMetrics } from './gameEngine'
-import { Leaderboard, type PlayMode } from './leaderboard'
+import { Leaderboard, modeLabel, type PlayMode } from './leaderboard'
 import { drawReplay, ReplayRecorder, type ReplayFrame } from './replay'
 import { downloadScoreCard } from './scoreCardExport'
 import { GameRenderer, VIEW_HEIGHT, VIEW_WIDTH } from './renderer'
@@ -239,6 +239,9 @@ function renderTopStrips(highlightId?: string): void {
       const item = document.createElement('span')
       item.textContent = `${index + 1}. ${entry.initials} ${entry.score}`
       item.classList.toggle('is-you', entry.id === highlightId)
+      const played = document.createElement('small')
+      played.textContent = ` ${modeLabel(entry.mode)}`
+      item.append(played)
       return item
     })
     strip.replaceChildren(title, ...items)

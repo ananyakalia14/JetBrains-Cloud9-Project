@@ -118,6 +118,11 @@ body {
   width: 22%;
 }
 
+.board td:nth-child(7) {
+  font-size: min(1.4vw, 2.4vh);
+  letter-spacing: 0.06em;
+}
+
 .board td:last-child {
   font-size: min(1.7vw, 2.8vh);
   letter-spacing: 0.035em;

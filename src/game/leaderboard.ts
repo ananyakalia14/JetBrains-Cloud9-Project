@@ -5,6 +5,9 @@ export const LEADERBOARD_KEY = 'lean-and-clear:leaderboard:v1'
 
 export type PlayMode = 'webcam' | 'keyboard'
 
+/** How a score was played, shown next to it so players can compare fairly. */
+export const modeLabel = (mode: PlayMode): 'WEBCAM' | 'KEYBOARD' => (mode === 'webcam' ? 'WEBCAM' : 'KEYBOARD')
+
 export interface LeaderboardEntry {
   readonly id: string
   readonly initials: string
